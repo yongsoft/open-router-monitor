@@ -2099,6 +2099,20 @@
           for (const [m, item] of state.deviceRows.entries()) {
             item.el.classList.toggle("selected", m === state.selectedMac);
           }
+          const filterBar = document.getElementById("filterBar");
+          const feed = document.getElementById("feed");
+          if (state.selectedMac) {
+            const dev = state.deviceMap.get(state.selectedMac);
+            const detail = dev ? t("windowOnlineDetail", { m: dev.window_online_minutes, v: dev.window_visits }) : "";
+            filterBar.style.display = "flex";
+            filterBar.innerHTML = `<span class="filter-chip">${escapeHtml(t("currentDevice", { name: deviceName(state.selectedMac) }))}${escapeHtml(detail)} <button type="button" id="clearDeviceFilter">×</button></span>`;
+            const btn = document.getElementById("clearDeviceFilter");
+            if (btn) btn.addEventListener("click", () => { state.selectedMac = null; refresh(); });
+            feed.style.opacity = "0.45";
+          } else {
+            filterBar.style.display = "none";
+            feed.style.opacity = "";
+          }
           refresh();
         });
         refs.detailBtn.addEventListener("click", (ev) => {
@@ -2474,6 +2488,8 @@
         const follow = t("followsWindow", { range: a.mode === "day" ? t("byDay") : windowLabel(a.window) });
         document.getElementById("onlineWindowLabel").textContent = follow;
         document.getElementById("unifiedRangeHint").textContent = follow;
+        const feedEl = document.getElementById("feed");
+        if (feedEl) feedEl.style.opacity = "";
         renderStatus(d);
         renderKpis(d);
         renderDevices(d);
@@ -2675,6 +2691,9 @@
         resizeTimer = setTimeout(drawCharts, 120);
       });
 
+      let refreshSeq = 0;
+      let refreshController = null;
+
       async function refresh() {
         const params = new URLSearchParams();
         if (state.activityMode === "day" && state.dayDate) {
@@ -2689,11 +2708,19 @@
         }
         params.set("traffic_date", todayStr());
         if (state.selectedMac) params.set("device", state.selectedMac);
+        const seq = ++refreshSeq;
+        if (refreshController) refreshController.abort();
+        const controller = new AbortController();
+        refreshController = controller;
         try {
-          const res = await fetch(`/api/dashboard?${params.toString()}`, { cache: "no-store" });
+          const res = await fetch(`/api/dashboard?${params.toString()}`, { cache: "no-store", signal: controller.signal });
           if (!res.ok) throw new Error("bad status");
-          render(await res.json());
+          const data = await res.json();
+          if (seq !== refreshSeq) return;
+          render(data);
         } catch (e) {
+          if (e && e.name === "AbortError") return;
+          if (seq !== refreshSeq) return;
           document.getElementById("pillAgent").className = "pill off";
           document.getElementById("pillCapture").className = "pill off";
         }
