@@ -892,6 +892,21 @@
         .session-label, .merge-side { padding-left: 14px; }
         .merge-track canvas { height: 170px; }
       }
+
+      .main-grid { align-items: stretch; height: 720px; }
+      .main-grid > .card { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+      .main-grid .device-list { flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
+      .main-grid > .col { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+      .main-grid > .col > .card { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; }
+      #unifiedCard .merge-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      #unifiedCard .merge-track { flex: none; }
+      #unifiedCard .feed { flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
+      @media (max-width: 1120px) {
+        .main-grid { height: auto; }
+        .main-grid > .card, .main-grid > .col, .main-grid > .col > .card { height: auto; }
+        .main-grid .device-list { flex: none; max-height: 420px; }
+        #unifiedCard .feed { flex: none; max-height: 330px; }
+      }
       @media (max-width: 1120px) {
         .charts-row { grid-template-columns: 1fr; }
         .main-grid { grid-template-columns: 1fr; }
