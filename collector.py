@@ -1872,6 +1872,64 @@ def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: st
     return {"services": service_totals, "device_service": device_service}
 
 
+def _split_weighted(total: int, weights: list[int]) -> list[int]:
+    total = int(total)
+    if total <= 0 or not weights:
+        return [0] * len(weights)
+    weight_sum = sum(max(0, int(w)) for w in weights)
+    if weight_sum <= 0:
+        return [0] * len(weights)
+    out = [total * max(0, int(w)) // weight_sum for w in weights]
+    remainder = total - sum(out)
+    for i in range(remainder):
+        out[i % len(out)] += 1
+    return out
+
+
+def blend_flow_attribution(flow_attr: dict[str, Any], time_attr: dict[str, Any]) -> dict[str, Any]:
+    flow_ds = flow_attr.get("device_service") or {}
+    time_ds = time_attr.get("device_service") or {}
+    blended: dict[tuple[str, str], dict[str, int]] = {
+        (mac, service): {"up": int(vals.get("up") or 0), "down": int(vals.get("down") or 0)}
+        for (mac, service), vals in flow_ds.items()
+    }
+    flow_by_mac: dict[str, list[int]] = {}
+    for (mac, _service), vals in flow_ds.items():
+        cur = flow_by_mac.setdefault(mac, [0, 0])
+        cur[0] += int(vals.get("up") or 0)
+        cur[1] += int(vals.get("down") or 0)
+    time_by_mac: dict[str, list[tuple[str, dict[str, int]]]] = {}
+    for (mac, service), vals in time_ds.items():
+        time_by_mac.setdefault(mac, []).append((service, vals))
+    for mac, items in time_by_mac.items():
+        t_up = sum(int(v.get("up") or 0) for _s, v in items)
+        t_down = sum(int(v.get("down") or 0) for _s, v in items)
+        f_up, f_down = flow_by_mac.get(mac, [0, 0])
+        res_up = max(0, t_up - f_up)
+        res_down = max(0, t_down - f_down)
+        if res_up <= 0 and res_down <= 0:
+            continue
+        up_parts = _split_weighted(res_up, [int(v.get("up") or 0) for _s, v in items])
+        down_parts = _split_weighted(res_down, [int(v.get("down") or 0) for _s, v in items])
+        for i, (service, _vals) in enumerate(items):
+            cur = blended.setdefault((mac, service), {"up": 0, "down": 0})
+            cur["up"] += up_parts[i]
+            cur["down"] += down_parts[i]
+    service_totals: dict[str, dict[str, int]] = {}
+    device_service: dict[tuple[str, str], dict[str, int]] = {}
+    for (mac, service), vals in blended.items():
+        up = int(vals.get("up") or 0)
+        down = int(vals.get("down") or 0)
+        if up <= 0 and down <= 0:
+            continue
+        device_service[(mac, service)] = {"up": up, "down": down, "total": up + down}
+        cur = service_totals.setdefault(service, {"up": 0, "down": 0, "total": 0})
+        cur["up"] += up
+        cur["down"] += down
+        cur["total"] += up + down
+    return {"services": service_totals, "device_service": device_service}
+
+
 def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
     service = (params.get("service") or [""])[0].strip()
     if not service:
@@ -1893,11 +1951,12 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         ip_to_mac = {r["ip"]: r["mac"] for r in DB.execute("SELECT mac, ip FROM devices WHERE ip IS NOT NULL").fetchall()}
     raw_mode = from_ts >= now - RAW_RETENTION - 120
     window_traffic = traffic_by_mac(from_ts, to_ts, use_raw=raw_mode)
+    time_attr = attribute_service_traffic(from_ts, to_ts, now)
     flow_attr = flow_service_traffic(from_ts, to_ts, now)
     if flow_attr["has_data"]:
-        attribution = flow_attr["device_service"]
+        attribution = blend_flow_attribution(flow_attr, time_attr)["device_service"]
     else:
-        attribution = attribute_service_traffic(from_ts, to_ts, now)["device_service"]
+        attribution = time_attr["device_service"]
 
     groups: dict[str, dict[str, Any]] = {}
     category = enrich.category_for_service(service)
@@ -2224,13 +2283,14 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
     sessions = sessions_from_table(now, activity_from, activity_to, selected)
     ip_to_mac_dash = {r["ip"]: r["mac"] for r in dev_rows if r["ip"] and r["mac"]}
     selected_mac = selected["mac"] if selected else None
+    time_attr = attribute_service_traffic(
+        activity_from, activity_to, now, device_mac=selected_mac
+    )
     flow_attr = flow_service_traffic(activity_from, activity_to, now, selected_mac)
     if flow_attr["has_data"]:
-        site_traffic = flow_attr["services"]
+        site_traffic = blend_flow_attribution(flow_attr, time_attr)["services"]
     else:
-        site_traffic = attribute_service_traffic(
-            activity_from, activity_to, now, device_mac=selected_mac
-        )["services"]
+        site_traffic = time_attr["services"]
     traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected_mac)
     attr_up = sum(v["up"] for v in site_traffic.values())
     attr_down = sum(v["down"] for v in site_traffic.values())
