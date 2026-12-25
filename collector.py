@@ -1612,64 +1612,126 @@ def _merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return merged
 
 
-def estimate_interval_traffic(mac: str | None, intervals: list[tuple[int, int]], from_ts: int, to_ts: int, now: int) -> tuple[int, int]:
-    if not mac or not intervals:
-        return 0, 0
-    merged = _merge_intervals(intervals)
-    raw_ok = from_ts >= now - RAW_RETENTION - 120
-
-    def overlaps(start: int, end: int) -> bool:
-        for s, e in merged:
-            if s < end and e > start:
-                return True
-        return False
-
-    up = 0.0
-    down = 0.0
-    if raw_ok:
-        with DB_LOCK:
-            rows = DB.execute(
-                "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ?",
-                (mac, from_ts - 10, to_ts),
-            ).fetchall()
-        for r in rows:
-            b = int(r["ts"])
-            if overlaps(b, b + 10):
-                up += int(r["up"] or 0)
-                down += int(r["down"] or 0)
-        return int(round(up)), int(round(down))
-
+def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: str | None = None) -> dict[str, Any]:
     with DB_LOCK:
-        cut = last_compacted_end()
-        for s, e in merged:
-            hour = (s // 3600) * 3600
-            while hour < e:
-                seg_s = max(s, hour)
-                seg_e = min(e, hour + 3600)
-                if seg_e > seg_s:
-                    if hour >= cut:
-                        m_start = (seg_s // 60) * 60
-                        rows = DB.execute(
-                            "SELECT minute, up, down FROM traffic_minute WHERE mac=? AND minute * 60 >= ? AND minute * 60 < ?",
-                            (mac, m_start, seg_e),
-                        ).fetchall()
-                        for r in rows:
-                            ms = int(r["minute"]) * 60
-                            me = ms + 60
-                            ov = min(me, seg_e) - max(ms, seg_s)
-                            if ov > 0:
-                                up += int(r["up"] or 0) * ov / 60.0
-                                down += int(r["down"] or 0) * ov / 60.0
-                    else:
-                        r = DB.execute(
-                            "SELECT SUM(up) AS up, SUM(down) AS down FROM traffic_hourly WHERE mac=? AND hour_ts=?",
-                            (mac, hour),
-                        ).fetchone()
-                        ov = seg_e - seg_s
-                        up += int(r["up"] or 0) * ov / 3600.0
-                        down += int(r["down"] or 0) * ov / 3600.0
-                hour += 3600
-    return int(round(up)), int(round(down))
+        if device_mac:
+            dev_rows = DB.execute("SELECT mac, ip FROM devices WHERE mac=?", (device_mac,)).fetchall()
+            selected_ip = next((r["ip"] for r in dev_rows if r["mac"] == device_mac), None)
+            rows = DB.execute(
+                "SELECT * FROM site_sessions WHERE end_ts >= ? AND start_ts < ? AND (mac=? OR client_ip=?)",
+                (from_ts, to_ts, device_mac, selected_ip or ""),
+            ).fetchall()
+        else:
+            dev_rows = DB.execute("SELECT mac, ip FROM devices").fetchall()
+            rows = DB.execute(
+                "SELECT * FROM site_sessions WHERE end_ts >= ? AND start_ts < ?",
+                (from_ts, to_ts),
+            ).fetchall()
+    ip_to_mac = {r["ip"]: r["mac"] for r in dev_rows if r["ip"]}
+    by_dev: dict[str, dict[str, list[tuple[int, int]]]] = {}
+    for r in rows:
+        mac = r["mac"] or ip_to_mac.get(r["client_ip"] or "")
+        if not mac:
+            continue
+        if device_mac and mac != device_mac:
+            continue
+        start_ts = max(int(r["start_ts"] or 0), from_ts)
+        end_ts = min(int(r["end_ts"] or 0), to_ts)
+        if end_ts <= start_ts:
+            end_ts = start_ts + 1
+        by_dev.setdefault(mac, {}).setdefault(r["service"], []).append((start_ts, end_ts))
+
+    device_service: dict[tuple[str, str], dict[str, float]] = {}
+
+    def add(mac: str, service: str, up: float, down: float) -> None:
+        cur = device_service.setdefault((mac, service), {"up": 0.0, "down": 0.0})
+        cur["up"] += up
+        cur["down"] += down
+
+    raw_ok = from_ts >= now - RAW_RETENTION - 120
+    if raw_ok:
+        slot_maps: dict[str, dict[int, set[str]]] = {}
+        for mac, services in by_dev.items():
+            slots: dict[int, set[str]] = {}
+            for service, intervals in services.items():
+                for s, e in _merge_intervals(intervals):
+                    b = (s // 10) * 10
+                    while b < e:
+                        if b + 10 > s:
+                            slots.setdefault(b // 10, set()).add(service)
+                        b += 10
+            slot_maps[mac] = slots
+        with DB_LOCK:
+            for mac in by_dev:
+                rows_t = DB.execute(
+                    "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ?",
+                    (mac, from_ts - 10, to_ts),
+                ).fetchall()
+                slots = slot_maps.get(mac, {})
+                for r in rows_t:
+                    active = slots.get(int(r["ts"]) // 10)
+                    if not active:
+                        continue
+                    share = 1.0 / len(active)
+                    up = int(r["up"] or 0) * share
+                    down = int(r["down"] or 0) * share
+                    for service in active:
+                        add(mac, service, up, down)
+    else:
+        with DB_LOCK:
+            cut = last_compacted_end()
+            for mac, services in by_dev.items():
+                merged = {svc: _merge_intervals(iv) for svc, iv in services.items()}
+
+                def active_services(a: int, b: int) -> list[str]:
+                    res = []
+                    for svc, ivs in merged.items():
+                        for s, e in ivs:
+                            if s < b and e > a:
+                                res.append(svc)
+                                break
+                    return res
+
+                h_end = min(to_ts, cut) if cut > 0 else 0
+                if h_end > from_ts:
+                    hrows = DB.execute(
+                        "SELECT hour_ts, up, down FROM traffic_hourly WHERE mac=? AND hour_ts >= ? AND hour_ts < ?",
+                        (mac, from_ts, h_end),
+                    ).fetchall()
+                    for r in hrows:
+                        h = int(r["hour_ts"])
+                        active = active_services(max(h, from_ts), min(h + 3600, to_ts))
+                        if not active:
+                            continue
+                        share = 1.0 / len(active)
+                        for service in active:
+                            add(mac, service, int(r["up"] or 0) * share, int(r["down"] or 0) * share)
+                m_start = max(from_ts, cut)
+                if m_start < to_ts:
+                    mrows = DB.execute(
+                        "SELECT minute, up, down FROM traffic_minute WHERE mac=? AND minute * 60 >= ? AND minute * 60 < ?",
+                        (mac, m_start, to_ts),
+                    ).fetchall()
+                    for r in mrows:
+                        ms = int(r["minute"]) * 60
+                        active = active_services(ms, ms + 60)
+                        if not active:
+                            continue
+                        share = 1.0 / len(active)
+                        for service in active:
+                            add(mac, service, int(r["up"] or 0) * share, int(r["down"] or 0) * share)
+
+    service_totals: dict[str, dict[str, int]] = {}
+    device_service_int: dict[tuple[str, str], dict[str, int]] = {}
+    for (mac, service), vals in device_service.items():
+        up = int(round(vals["up"]))
+        down = int(round(vals["down"]))
+        device_service_int[(mac, service)] = {"up": up, "down": down, "total": up + down}
+        cur = service_totals.setdefault(service, {"up": 0, "down": 0, "total": 0})
+        cur["up"] += up
+        cur["down"] += down
+        cur["total"] += up + down
+    return {"services": service_totals, "device_service": device_service_int}
 
 
 def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
@@ -1693,6 +1755,7 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         ip_to_mac = {r["ip"]: r["mac"] for r in DB.execute("SELECT mac, ip FROM devices WHERE ip IS NOT NULL").fetchall()}
     raw_mode = from_ts >= now - RAW_RETENTION - 120
     window_traffic = traffic_by_mac(from_ts, to_ts, use_raw=raw_mode)
+    attribution = attribute_service_traffic(from_ts, to_ts, now)["device_service"]
 
     groups: dict[str, dict[str, Any]] = {}
     category = enrich.category_for_service(service)
@@ -1751,8 +1814,9 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         auto_type = info.get("device_type") or "unknown"
         override = dev["type_override"] if dev else None
         display = alias or hostname or (dev["ip"] if dev and dev["ip"] else None) or group["client_ip"] or mac or "Unknown"
-        intervals = [(s["start_ts"], s["end_ts"]) for s in group["sessions"]]
-        est_up, est_down = estimate_interval_traffic(mac, intervals, from_ts, to_ts, now)
+        est = attribution.get((mac, service), {}) if mac else {}
+        est_up = int(est.get("up") or 0)
+        est_down = int(est.get("down") or 0)
         wu, wd = window_traffic.get(mac, (0, 0)) if mac else (0, 0)
         domains_sorted = sorted(group["domains"].items(), key=lambda kv: -kv[1])
         devices_out.append({
@@ -1783,124 +1847,20 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         "device_count": len(devices_out),
         "session_count": sum(d["session_count"] for d in devices_out),
         "total_hits": sum(d["hits"] for d in devices_out),
-        "traffic_note": "Site traffic is estimated from each device's total traffic during its visit intervals; it may include other concurrent traffic on that device.",
+        "traffic_note": "Site traffic is an estimated share of device traffic during visit intervals, split across services active at the same time.",
         "devices": devices_out,
     }
 
 
-def estimate_service_traffic(sessions: list[dict[str, Any]], from_ts: int, to_ts: int, now: int, ip_to_mac: dict[str, str]) -> dict[str, dict[str, int]]:
-    by_service: dict[str, dict[str, list[tuple[int, int]]]] = {}
-    for s in sessions:
-        mac = s.get("mac") or ip_to_mac.get(s.get("client_ip") or "")
-        if not mac:
-            continue
-        service = s.get("service") or ""
-        devkey = s.get("mac") or s.get("client_ip") or mac
-        by_service.setdefault(service, {}).setdefault(devkey, []).append((int(s["start_ts"]), int(s["end_ts"])))
-
-    unique_macs: set[str] = set()
-    mac_devs: dict[str, dict[str, str]] = {}
-    for service, devs in by_service.items():
-        for devkey in devs:
-            # devkey may be a MAC or client IP; recover MAC via sessions map
-            mac = devkey if ":" in devkey else None
-            if mac is None:
-                for s in sessions:
-                    if (s.get("mac") or s.get("client_ip")) == devkey:
-                        mac = s.get("mac") or ip_to_mac.get(s.get("client_ip") or "")
-                        break
-            if mac:
-                unique_macs.add(mac)
-                mac_devs.setdefault(service, {})[devkey] = mac
-
-    raw_ok = from_ts >= now - RAW_RETENTION - 120
-    raw_data: dict[str, tuple[list[int], list[tuple[int, int, int]]]] = {}
-    hourly_data: dict[str, dict[int, tuple[int, int]]] = {}
-    minute_data: dict[str, list[tuple[int, int, int]]] = {}
-    cut = 0
-    if raw_ok:
-        with DB_LOCK:
-            for mac in unique_macs:
-                rows = DB.execute(
-                    "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ? ORDER BY ts",
-                    (mac, from_ts - 10, to_ts),
-                ).fetchall()
-                data = [(int(r["ts"]), int(r["up"] or 0), int(r["down"] or 0)) for r in rows]
-                raw_data[mac] = ([x[0] for x in data], data)
-    else:
-        with DB_LOCK:
-            cut = last_compacted_end()
-            for mac in unique_macs:
-                rows = DB.execute(
-                    "SELECT hour_ts, SUM(up) AS up, SUM(down) AS down FROM traffic_hourly "
-                    "WHERE mac=? AND hour_ts >= ? AND hour_ts < ? GROUP BY hour_ts",
-                    (mac, from_ts, to_ts),
-                ).fetchall()
-                hourly_data[mac] = {int(r["hour_ts"]): (int(r["up"] or 0), int(r["down"] or 0)) for r in rows}
-                rows = DB.execute(
-                    "SELECT minute, up, down FROM traffic_minute WHERE mac=? AND minute * 60 >= ? AND minute * 60 < ? ORDER BY minute",
-                    (mac, max(from_ts, cut), to_ts),
-                ).fetchall()
-                minute_data[mac] = [(int(r["minute"]) * 60, int(r["up"] or 0), int(r["down"] or 0)) for r in rows]
-
-    def sum_raw(mac: str, intervals: list[tuple[int, int]]) -> tuple[int, int]:
-        merged = _merge_intervals(intervals)
-        ts_list, data = raw_data.get(mac, ([], []))
-        up = down = 0
-        for s, e in merged:
-            idx = bisect.bisect_left(ts_list, s - 10)
-            while idx < len(data):
-                ts, u, d = data[idx]
-                if ts >= e:
-                    break
-                if ts + 10 > s:
-                    up += u
-                    down += d
-                idx += 1
-        return up, down
-
-    def sum_hourly(mac: str, intervals: list[tuple[int, int]]) -> tuple[int, int]:
-        merged = _merge_intervals(intervals)
-        up = down = 0.0
-        hours = hourly_data.get(mac, {})
-        minutes = minute_data.get(mac, [])
-        for s, e in merged:
-            hour = (s // 3600) * 3600
-            while hour < e:
-                seg_s = max(s, hour)
-                seg_e = min(e, hour + 3600)
-                if seg_e > seg_s:
-                    if hour >= cut:
-                        for ms, mu, md in minutes:
-                            me = ms + 60
-                            ov = min(me, seg_e) - max(ms, seg_s)
-                            if ov > 0:
-                                up += mu * ov / 60.0
-                                down += md * ov / 60.0
-                    else:
-                        hu, hd = hours.get(hour, (0, 0))
-                        ov = seg_e - seg_s
-                        up += hu * ov / 3600.0
-                        down += hd * ov / 3600.0
-                hour += 3600
-        return int(round(up)), int(round(down))
-
-    totals: dict[str, dict[str, Any]] = {}
-    for service, devs in by_service.items():
-        up_sum = down_sum = 0
-        rate_devs = mac_devs.get(service, {})
-        for devkey, intervals in devs.items():
-            mac = rate_devs.get(devkey) or (devkey if ":" in devkey else None)
-            if not mac:
-                continue
-            if raw_ok:
-                u, d = sum_raw(mac, intervals)
-            else:
-                u, d = sum_hourly(mac, intervals)
-            up_sum += u
-            down_sum += d
-        totals[service] = {"up": up_sum, "down": down_sum, "total": up_sum + down_sum}
-    return totals
+def estimate_service_traffic(
+    sessions: list[dict[str, Any]],
+    from_ts: int,
+    to_ts: int,
+    now: int,
+    ip_to_mac: dict[str, str],
+    device_mac: str | None = None,
+) -> dict[str, dict[str, int]]:
+    return attribute_service_traffic(from_ts, to_ts, now, device_mac=device_mac)["services"]
 
 
 def parse_activity_range(params: dict[str, list[str]], now: int) -> tuple[str, int, int]:
@@ -2028,7 +1988,10 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
 
     sessions = sessions_from_table(now, activity_from, activity_to, selected)
     ip_to_mac_dash = {r["ip"]: r["mac"] for r in dev_rows if r["ip"] and r["mac"]}
-    site_traffic = estimate_service_traffic(sessions, activity_from, activity_to, now, ip_to_mac_dash)
+    site_traffic = estimate_service_traffic(
+        sessions, activity_from, activity_to, now, ip_to_mac_dash,
+        device_mac=selected["mac"] if selected else None,
+    )
     traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected["mac"] if selected else None)
 
     metrics_points = downsample_metrics(activity_from, activity_to)

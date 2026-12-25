@@ -408,7 +408,7 @@ Notes:
 - `metrics`/`online`/`traffic_series` all use the unified activity range. For rolling windows ≤ 2 hours, raw 2 s metrics and 10 s traffic buckets are used; longer windows and day mode use hourly aggregates. `traffic_series.bucket` is 10–720 seconds for rolling windows and 3600 for day mode.
 - `devices` contains all devices active in the selected window: currently online, or with non-zero window traffic, site visits, or recorded online minutes. Inactive devices are omitted; each device reports `online` separately. The list is sorted by `window_down + window_up` descending, then online, then current rate.
 - `sessions` are sorted ongoing-first then latest activity descending, returned up to 2000 rows. The dashboard groups sessions by service into compact rows, ranks those rows by `site_traffic` total descending, and draws each session segment as a separate bar on the shared time axis.
-- `site_traffic` maps each service to `{up, down, total}` estimated traffic from each device's traffic during its visit intervals (same estimation used by `/api/site`).
+- `site_traffic` maps each service to `{up, down, total}` estimated traffic. Each device traffic bucket is split across services whose sessions were active at that time, so site totals do not double-count overlapping sessions and their sum stays within the total device traffic.
 - `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
 
 
@@ -457,10 +457,9 @@ Response:
 
 Traffic estimation:
 
-- For rolling windows within the 2-hour raw retention, traffic is summed from `traffic_10s` buckets overlapping the device's visit intervals.
-- For older/longer ranges, traffic is prorated from `traffic_minute` (current uncompacted hour) and `traffic_hourly` (completed hours) by the overlap duration of each visit interval.
+- Every device traffic bucket (`traffic_10s`, or `traffic_minute` / `traffic_hourly` for longer ranges) is credited to the services whose sessions for that device were active during that bucket. If several services were active at the same time, the bucket is split equally between them, so a bucket is never counted twice.
 - Instant sessions (`start == end`) are treated as a 1-second interval.
-- The estimate includes any other traffic the device generated during those intervals; it is not exact per-site byte accounting. `window_up`/`window_down` give the device's total traffic in the selected window for comparison.
+- Therefore the sum of estimated traffic across all sites for a device never exceeds that device's total traffic in the window; `window_up`/`window_down` show the device total for comparison. It is still an estimate and not exact per-site byte accounting.
 
 ### `GET /api/health`
 

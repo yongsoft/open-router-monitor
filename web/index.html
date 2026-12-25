@@ -2694,7 +2694,7 @@
               <span class="session-cat-dot" style="background:${categoryColor(group.category)}"></span>
               <span class="session-service">${escapeHtml(localizeService(group.service))}</span>
               ${group.ongoing ? '<span class="ongoing-dot"></span>' : ""}
-              <span class="session-traffic">${fmtBytes(totalTraffic)}</span>
+              <span class="session-traffic">≈ ${fmtBytes(totalTraffic)}</span>
             </div>
             <div class="session-track">${bars}</div>
           `;

@@ -208,7 +208,7 @@ RouterMonitor is designed so other router agents can be implemented independentl
 ## Data collection, compaction and retention
 
 - **Site sessions** (`site_sessions`) are durable records per device + site, updated in place with start/end time, hit count, domains, destination IPs, protocols, and category. Visits within 120 seconds are merged into the same session; larger gaps create a new session.
-- **Site traffic is estimated** from each device's total traffic during the intervals it visited that site (exact per-site byte accounting is not available on this router platform). The dialog labels the value as an estimate and also shows the device's total traffic for the selected window.
+- **Site traffic is estimated** by splitting each device traffic bucket across the services whose sessions were active at that time, so overlapping site sessions do not double-count and the sum of site estimates stays within the device's total traffic. It is still an estimate (exact per-site byte accounting is not available on this router platform); the dialog labels the value as an estimate and also shows the device's total traffic for the selected window.
 - **Hourly compaction** runs every 30 seconds and compacts completed hours into:
   - `metrics_hourly` — CPU/memory average and peak, average load.
   - `traffic_hourly` — upload/download bytes per device per hour.
