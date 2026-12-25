@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import bisect
 import ipaddress
 import enrich
 import json
@@ -1689,6 +1690,121 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
     }
 
 
+def estimate_service_traffic(sessions: list[dict[str, Any]], from_ts: int, to_ts: int, now: int, ip_to_mac: dict[str, str]) -> dict[str, dict[str, int]]:
+    by_service: dict[str, dict[str, list[tuple[int, int]]]] = {}
+    for s in sessions:
+        mac = s.get("mac") or ip_to_mac.get(s.get("client_ip") or "")
+        if not mac:
+            continue
+        service = s.get("service") or ""
+        devkey = s.get("mac") or s.get("client_ip") or mac
+        by_service.setdefault(service, {}).setdefault(devkey, []).append((int(s["start_ts"]), int(s["end_ts"])))
+
+    unique_macs: set[str] = set()
+    mac_devs: dict[str, dict[str, str]] = {}
+    for service, devs in by_service.items():
+        for devkey in devs:
+            # devkey may be a MAC or client IP; recover MAC via sessions map
+            mac = devkey if ":" in devkey else None
+            if mac is None:
+                for s in sessions:
+                    if (s.get("mac") or s.get("client_ip")) == devkey:
+                        mac = s.get("mac") or ip_to_mac.get(s.get("client_ip") or "")
+                        break
+            if mac:
+                unique_macs.add(mac)
+                mac_devs.setdefault(service, {})[devkey] = mac
+
+    raw_ok = from_ts >= now - RAW_RETENTION - 120
+    raw_data: dict[str, tuple[list[int], list[tuple[int, int, int]]]] = {}
+    hourly_data: dict[str, dict[int, tuple[int, int]]] = {}
+    minute_data: dict[str, list[tuple[int, int, int]]] = {}
+    cut = 0
+    if raw_ok:
+        with DB_LOCK:
+            for mac in unique_macs:
+                rows = DB.execute(
+                    "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ? ORDER BY ts",
+                    (mac, from_ts - 10, to_ts),
+                ).fetchall()
+                data = [(int(r["ts"]), int(r["up"] or 0), int(r["down"] or 0)) for r in rows]
+                raw_data[mac] = ([x[0] for x in data], data)
+    else:
+        with DB_LOCK:
+            cut = last_compacted_end()
+            for mac in unique_macs:
+                rows = DB.execute(
+                    "SELECT hour_ts, SUM(up) AS up, SUM(down) AS down FROM traffic_hourly "
+                    "WHERE mac=? AND hour_ts >= ? AND hour_ts < ? GROUP BY hour_ts",
+                    (mac, from_ts, to_ts),
+                ).fetchall()
+                hourly_data[mac] = {int(r["hour_ts"]): (int(r["up"] or 0), int(r["down"] or 0)) for r in rows}
+                rows = DB.execute(
+                    "SELECT minute, up, down FROM traffic_minute WHERE mac=? AND minute * 60 >= ? AND minute * 60 < ? ORDER BY minute",
+                    (mac, max(from_ts, cut), to_ts),
+                ).fetchall()
+                minute_data[mac] = [(int(r["minute"]) * 60, int(r["up"] or 0), int(r["down"] or 0)) for r in rows]
+
+    def sum_raw(mac: str, intervals: list[tuple[int, int]]) -> tuple[int, int]:
+        merged = _merge_intervals(intervals)
+        ts_list, data = raw_data.get(mac, ([], []))
+        up = down = 0
+        for s, e in merged:
+            idx = bisect.bisect_left(ts_list, s - 10)
+            while idx < len(data):
+                ts, u, d = data[idx]
+                if ts >= e:
+                    break
+                if ts + 10 > s:
+                    up += u
+                    down += d
+                idx += 1
+        return up, down
+
+    def sum_hourly(mac: str, intervals: list[tuple[int, int]]) -> tuple[int, int]:
+        merged = _merge_intervals(intervals)
+        up = down = 0.0
+        hours = hourly_data.get(mac, {})
+        minutes = minute_data.get(mac, [])
+        for s, e in merged:
+            hour = (s // 3600) * 3600
+            while hour < e:
+                seg_s = max(s, hour)
+                seg_e = min(e, hour + 3600)
+                if seg_e > seg_s:
+                    if hour >= cut:
+                        for ms, mu, md in minutes:
+                            me = ms + 60
+                            ov = min(me, seg_e) - max(ms, seg_s)
+                            if ov > 0:
+                                up += mu * ov / 60.0
+                                down += md * ov / 60.0
+                    else:
+                        hu, hd = hours.get(hour, (0, 0))
+                        ov = seg_e - seg_s
+                        up += hu * ov / 3600.0
+                        down += hd * ov / 3600.0
+                hour += 3600
+        return int(round(up)), int(round(down))
+
+    totals: dict[str, dict[str, Any]] = {}
+    for service, devs in by_service.items():
+        up_sum = down_sum = 0
+        rate_devs = mac_devs.get(service, {})
+        for devkey, intervals in devs.items():
+            mac = rate_devs.get(devkey) or (devkey if ":" in devkey else None)
+            if not mac:
+                continue
+            if raw_ok:
+                u, d = sum_raw(mac, intervals)
+            else:
+                u, d = sum_hourly(mac, intervals)
+            up_sum += u
+            down_sum += d
+        totals[service] = {"up": up_sum, "down": down_sum, "total": up_sum + down_sum}
+    return totals
+
+
 def parse_activity_range(params: dict[str, list[str]], now: int) -> tuple[str, int, int]:
     def first(key: str) -> str | None:
         vals = params.get(key)
@@ -1813,6 +1929,8 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
     ))
 
     sessions = sessions_from_table(now, activity_from, activity_to, selected)
+    ip_to_mac_dash = {r["ip"]: r["mac"] for r in dev_rows if r["ip"] and r["mac"]}
+    site_traffic = estimate_service_traffic(sessions, activity_from, activity_to, now, ip_to_mac_dash)
     traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected["mac"] if selected else None)
 
     metrics_points = downsample_metrics(activity_from, activity_to)
@@ -1872,6 +1990,7 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         "traffic_series": traffic_series,
         "devices": devices,
         "sessions": sessions,
+        "site_traffic": site_traffic,
         "top_domains": [
             {"domain": r["service"] or "未知目标", "hits": r["hits"] or 0, "category": enrich.category_for_service(r["service"])}
             for r in top_rows

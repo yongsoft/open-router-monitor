@@ -399,7 +399,8 @@
         padding: 0 12px 0 20px; font-size: 12.5px;
       }
       .session-cat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; }
+      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      .session-traffic { margin-left: auto; font-size: 10.5px; color: var(--faint); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
       .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .session-row.ongoing .session-service { color: var(--green); }
       .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
@@ -858,7 +859,8 @@
       .session-row.ongoing { background: linear-gradient(90deg, var(--green-bg), transparent 55%); border-color: var(--border-soft); }
       .session-label { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 20px; font-size: 12.5px; }
       .session-cat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; }
+      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      .session-traffic { margin-left: auto; font-size: 10.5px; color: var(--faint); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
       .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .session-row.ongoing .session-service { color: var(--green); }
       .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
@@ -872,12 +874,12 @@
         .merge-track canvas { height: 190px; }
       }
 
-      .session-head-row { grid-template-columns: 170px minmax(0, 1fr); }
+      .session-head-row { grid-template-columns: 200px minmax(0, 1fr); }
       .merge-side { padding: 0 10px 0 20px; }
       .merge-track canvas { height: 200px; }
       .feed { padding: 4px 0 0; max-height: 330px; }
       .session-row {
-        grid-template-columns: 170px minmax(0, 1fr);
+        grid-template-columns: 200px minmax(0, 1fr);
         min-height: 27px; height: 27px;
       }
       .session-label { padding: 0 10px 0 20px; font-size: 12px; gap: 7px; }
@@ -1801,7 +1803,14 @@
           group.latest = Math.max(group.latest, s.end_ts);
           group.ongoing = group.ongoing || s.ongoing;
         }
-        const ordered = [...groups.values()].sort((x, y) => (y.latest - x.latest) || (y.hits - x.hits));
+        const siteTraffic = d.site_traffic || {};
+        const trafficOf = (service) => {
+          const t = siteTraffic[service];
+          return t ? (Number(t.total) || 0) : 0;
+        };
+        const ordered = [...groups.values()].sort((x, y) =>
+          (trafficOf(y.service) - trafficOf(x.service)) || (y.latest - x.latest) || (y.hits - x.hits)
+        );
         feed.innerHTML = "";
         for (const group of ordered) {
           const row = document.createElement("div");
@@ -1821,11 +1830,13 @@
             const title = `${s.service}${s.category ? "（" + s.category + "）" : ""} · ${deviceText} · ${startText} → ${endText} · 持续 ${fmtDuration(dur)} · ${s.hits} 次${domains ? " · " + domains : ""}${sources ? " · " + sources : ""}`;
             return `<div class="session-bar${s.ongoing ? " ongoing" : ""}" title="${escapeHtml(title)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(s.category)}"></div>`;
           }).join("");
+          const totalTraffic = trafficOf(group.service);
           row.innerHTML = `
-            <div class="session-label" title="${escapeHtml(group.service + " · " + group.sessions.length + " 段访问 · " + group.hits + " 次 · 点击查看设备明细")}">
+            <div class="session-label" title="${escapeHtml(group.service + " · 估算流量 " + fmtBytes(totalTraffic) + " · " + group.sessions.length + " 段访问 · " + group.hits + " 次 · 点击查看设备明细")}">
               <span class="session-cat-dot" style="background:${categoryColor(group.category)}"></span>
               <span class="session-service">${escapeHtml(group.service)}</span>
               ${group.ongoing ? '<span class="ongoing-dot"></span>' : ""}
+              <span class="session-traffic">${fmtBytes(totalTraffic)}</span>
             </div>
             <div class="session-track">${bars}</div>
           `;
