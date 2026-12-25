@@ -10,6 +10,7 @@ import pathlib
 import plistlib
 import random
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -357,9 +358,10 @@ def install_launchd(http_port: int) -> None:
     label = "com.routermonitor"
     plist_path = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
     plist_path.parent.mkdir(parents=True, exist_ok=True)
+    python_bin = shutil.which("python3") or sys.executable
     payload = {
         "Label": label,
-        "ProgramArguments": [sys.executable, str(ROOT / "collector.py")],
+        "ProgramArguments": [python_bin, str(ROOT / "collector.py")],
         "WorkingDirectory": str(ROOT),
         "RunAtLoad": True,
         "KeepAlive": True,
