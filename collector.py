@@ -1566,13 +1566,13 @@ def traffic_series_payload(mode: str, from_ts: int, to_ts: int, device_mac: str 
             if device_mac:
                 rows = DB.execute(
                     f"SELECT CAST(ts / {bucket} AS INTEGER) * {bucket} AS b, SUM(up) AS up, SUM(down) AS down "
-                    "FROM traffic_10s WHERE ts >= ? AND ts < ? AND mac=? GROUP BY b",
+                    "FROM traffic_10s WHERE ts + 10 > ? AND ts < ? AND mac=? GROUP BY b",
                     (from_ts, to_ts, device_mac),
                 ).fetchall()
             else:
                 rows = DB.execute(
                     f"SELECT CAST(ts / {bucket} AS INTEGER) * {bucket} AS b, SUM(up) AS up, SUM(down) AS down "
-                    "FROM traffic_10s WHERE ts >= ? AND ts < ? GROUP BY b",
+                    "FROM traffic_10s WHERE ts + 10 > ? AND ts < ? GROUP BY b",
                     (from_ts, to_ts),
                 ).fetchall()
         data = {int(r["b"]): (int(r["up"] or 0), int(r["down"] or 0)) for r in rows}
@@ -1641,12 +1641,20 @@ def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: st
             end_ts = start_ts + 1
         by_dev.setdefault(mac, {}).setdefault(r["service"], []).append((start_ts, end_ts))
 
-    device_service: dict[tuple[str, str], dict[str, float]] = {}
+    device_service: dict[tuple[str, str], dict[str, int]] = {}
 
-    def add(mac: str, service: str, up: float, down: float) -> None:
-        cur = device_service.setdefault((mac, service), {"up": 0.0, "down": 0.0})
-        cur["up"] += up
-        cur["down"] += down
+    def split_ints(value: int, count: int) -> list[int]:
+        base, rem = divmod(int(value), count)
+        return [base + (1 if i < rem else 0) for i in range(count)]
+
+    def add_split(mac: str, active: list[str], up: int, down: int) -> None:
+        ordered = sorted(active)
+        up_parts = split_ints(up, len(ordered))
+        down_parts = split_ints(down, len(ordered))
+        for i, service in enumerate(ordered):
+            cur = device_service.setdefault((mac, service), {"up": 0, "down": 0})
+            cur["up"] += up_parts[i]
+            cur["down"] += down_parts[i]
 
     raw_ok = from_ts >= now - RAW_RETENTION - 120
     if raw_ok:
@@ -1664,19 +1672,15 @@ def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: st
         with DB_LOCK:
             for mac in by_dev:
                 rows_t = DB.execute(
-                    "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ?",
-                    (mac, from_ts - 10, to_ts),
+                    "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts + 10 > ? AND ts < ?",
+                    (mac, from_ts, to_ts),
                 ).fetchall()
                 slots = slot_maps.get(mac, {})
                 for r in rows_t:
                     active = slots.get(int(r["ts"]) // 10)
                     if not active:
                         continue
-                    share = 1.0 / len(active)
-                    up = int(r["up"] or 0) * share
-                    down = int(r["down"] or 0) * share
-                    for service in active:
-                        add(mac, service, up, down)
+                    add_split(mac, list(active), int(r["up"] or 0), int(r["down"] or 0))
     else:
         with DB_LOCK:
             cut = last_compacted_end()
@@ -1703,9 +1707,7 @@ def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: st
                         active = active_services(max(h, from_ts), min(h + 3600, to_ts))
                         if not active:
                             continue
-                        share = 1.0 / len(active)
-                        for service in active:
-                            add(mac, service, int(r["up"] or 0) * share, int(r["down"] or 0) * share)
+                        add_split(mac, active, int(r["up"] or 0), int(r["down"] or 0))
                 m_start = max(from_ts, cut)
                 if m_start < to_ts:
                     mrows = DB.execute(
@@ -1717,21 +1719,17 @@ def attribute_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: st
                         active = active_services(ms, ms + 60)
                         if not active:
                             continue
-                        share = 1.0 / len(active)
-                        for service in active:
-                            add(mac, service, int(r["up"] or 0) * share, int(r["down"] or 0) * share)
+                        add_split(mac, active, int(r["up"] or 0), int(r["down"] or 0))
 
     service_totals: dict[str, dict[str, int]] = {}
-    device_service_int: dict[tuple[str, str], dict[str, int]] = {}
     for (mac, service), vals in device_service.items():
-        up = int(round(vals["up"]))
-        down = int(round(vals["down"]))
-        device_service_int[(mac, service)] = {"up": up, "down": down, "total": up + down}
+        up = int(vals["up"])
+        down = int(vals["down"])
         cur = service_totals.setdefault(service, {"up": 0, "down": 0, "total": 0})
         cur["up"] += up
         cur["down"] += down
         cur["total"] += up + down
-    return {"services": service_totals, "device_service": device_service_int}
+    return {"services": service_totals, "device_service": device_service}
 
 
 def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
@@ -1993,6 +1991,16 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         device_mac=selected["mac"] if selected else None,
     )
     traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected["mac"] if selected else None)
+    attr_up = sum(v["up"] for v in site_traffic.values())
+    attr_down = sum(v["down"] for v in site_traffic.values())
+    residual_up = max(0, traffic_series["total_up"] - attr_up)
+    residual_down = max(0, traffic_series["total_down"] - attr_down)
+    if residual_up or residual_down:
+        site_traffic["__other__"] = {
+            "up": residual_up,
+            "down": residual_down,
+            "total": residual_up + residual_down,
+        }
 
     metrics_points = downsample_metrics(activity_from, activity_to)
     online_points = online_series(activity_from, activity_to)

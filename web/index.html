@@ -408,6 +408,8 @@
       .session-traffic { margin-left: auto; font-size: 10.5px; color: var(--faint); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
       .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .session-row.ongoing .session-service { color: var(--green); }
+      .session-row.other-row { cursor: default; opacity: 0.85; }
+      .session-row.other-row:hover { background: transparent; }
       .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
       .session-track { position: relative; height: 14px; margin: 0 12px 0 68px; border-radius: 999px; background: var(--track-bg); }
       .session-bar { position: absolute; top: 1px; height: 12px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
@@ -868,6 +870,8 @@
       .session-traffic { margin-left: auto; font-size: 10.5px; color: var(--faint); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
       .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .session-row.ongoing .session-service { color: var(--green); }
+      .session-row.other-row { cursor: default; opacity: 0.85; }
+      .session-row.other-row:hover { background: transparent; }
       .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
       .session-track { position: relative; height: 14px; margin: 0 12px 0 68px; border-radius: 999px; background: var(--track-bg); }
       .session-bar { position: absolute; top: 1px; height: 12px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
@@ -1684,6 +1688,8 @@
           "typeRouter": "路由器",
           "typeUnknown": "未知设备",
           "siteSegmentsEmpty": "该时间窗口内暂无站点会话",
+          "unattributed": "未归类流量",
+          "unattributedHint": "窗口内未匹配到站点会话的设备流量",
           "windowSuffix": "最近 {n} 分钟",
         },
         en: {
@@ -1836,6 +1842,8 @@
           "typeRouter": "Router",
           "typeUnknown": "Unknown device",
           "siteSegmentsEmpty": "No site sessions in this window",
+          "unattributed": "Unattributed traffic",
+          "unattributedHint": "Device traffic in this window not matched to a site session",
           "windowSuffix": "Last {n} min",
         },
       };
@@ -2658,11 +2666,32 @@
           const t = siteTraffic[service];
           return t ? (Number(t.total) || 0) : 0;
         };
-        const ordered = [...groups.values()].sort((x, y) =>
+        const groupList = [...groups.values()];
+        const otherTraffic = siteTraffic["__other__"];
+        if (otherTraffic && (otherTraffic.total || 0) > 0) {
+          groupList.push({ service: "__other__", category: "其他", sessions: [], hits: 0, latest: 0, ongoing: false, isOther: true });
+        }
+        const ordered = groupList.sort((x, y) =>
           (trafficOf(y.service) - trafficOf(x.service)) || (y.latest - x.latest) || (y.hits - x.hits)
         );
         feed.innerHTML = "";
         for (const group of ordered) {
+          if (group.isOther) {
+            const row = document.createElement("div");
+            row.className = "session-row other-row";
+            const totalTraffic = trafficOf("__other__");
+            row.title = t("unattributedHint");
+            row.innerHTML = `
+              <div class="session-label">
+                <span class="session-cat-dot" style="background:${categoryColor("其他")}"></span>
+                <span class="session-service">${escapeHtml(t("unattributed"))}</span>
+                <span class="session-traffic">${fmtBytes(totalTraffic)}</span>
+              </div>
+              <div class="session-track"></div>
+            `;
+            feed.appendChild(row);
+            continue;
+          }
           const row = document.createElement("div");
           row.className = `session-row${group.ongoing ? " ongoing" : ""}`;
           const bars = group.sessions.map((s) => {
