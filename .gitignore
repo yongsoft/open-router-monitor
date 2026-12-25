@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+config.json
+secrets/
+data/
+*.log
+*.db
+*.db-*
+*.bak

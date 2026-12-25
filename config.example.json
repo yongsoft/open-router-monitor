@@ -1,0 +1,9 @@
+{
+  "host": "10.1.1.1",
+  "ssh_port": 22,
+  "ssh_user": "root",
+  "ssh_key": "secrets/router_monitor_rsa",
+  "http_host": "127.0.0.1",
+  "http_port": 8788,
+  "data_dir": "data"
+}

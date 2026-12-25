@@ -1,0 +1,473 @@
+# RouterMonitor Wire Protocol & Data Model
+
+Version: **1.0** (2026-12)
+
+RouterMonitor separates the problem into two parts:
+
+1. **Router agent → Mac collector** streams: a line-oriented NDJSON telemetry stream and a libpcap packet stream, both carried over an SSH connection.
+2. **Mac collector → dashboard** local JSON HTTP API, backed by SQLite.
+
+This document defines those interfaces so other router agents or alternate collectors can interoperate with RouterMonitor.
+
+---
+
+## 1. Transport and session model
+
+The Mac collector opens two independent SSH streams to the router (`root@<router>`):
+
+| Stream | Router command | Content |
+| --- | --- | --- |
+| Telemetry | `lua /data/router-monitor/agent.lua` | UTF-8 NDJSON, one JSON object per line on stdout |
+| Capture | `/data/router-monitor/capture.sh` | binary libpcap stream (`tcpdump ... -U -w -`) |
+
+- Both streams are long-lived and reconnect automatically with a 3-second backoff.
+- The telemetry stream writes with line buffering; a broken pipe causes the agent to exit cleanly.
+- The capture stream is a classic libpcap file stream written to stdout: 24-byte global header followed by packet records `(ts_sec, ts_usec, incl_len, orig_len, packet bytes)`. Tested tcpdump writes microsecond little-endian pcap (`0xa1b2c3d4`); the collector also handles nanosecond and swapped-endian headers.
+- Router timestamps are Unix seconds from the router clock (synchronized with NTP).
+
+---
+
+## 2. Telemetry stream (NDJSON)
+
+Every event is a JSON object with a `t` field (type) and `ts` (Unix seconds). Unknown fields must be ignored by consumers.
+
+### 2.1 `hello`
+
+Sent once at agent startup.
+
+```json
+{"t":"hello","ts":1798204301,"router":"XiaoQiang"}
+```
+
+### 2.2 `ping`
+
+Keepalive; sent every 5 seconds so an orphaned agent detects a closed pipe.
+
+```json
+{"t":"ping","ts":1798204310}
+```
+
+### 2.3 `devices`
+
+Device inventory snapshot, emitted at startup and every 5 seconds. Built from `/tmp/dhcp.leases`, `/proc/net/arp`, bridge port sysfs, and `brctl showmacs br-lan`.
+
+```json
+{
+  "t": "devices",
+  "ts": 1798204301,
+  "items": [
+    {
+      "mac": "d0:11:e5:89:2c:56",
+      "ip": "10.1.1.7",
+      "hostname": "my-macbook",
+      "iface": "br-lan",
+      "link": "wifi",
+      "arp": true
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `mac` | string | Lowercase MAC address |
+| `ip` | string | IPv4 address |
+| `hostname` | string? | DHCP-learned hostname; omitted or `*` when unknown |
+| `iface` | string | Bridge interface (`br-lan`, `br-miot`) |
+| `link` | string? | `wired`, `wifi`, or `miot` when inferred |
+| `arp` | bool? | Present and true when seen in the ARP table |
+
+### 2.4 `traffic`
+
+Per-device byte deltas since the previous poll (emitted every 1 second, only when at least one device changed). Counters come from two `ipset` sets with the `counters` extension (`mon_up` and `mon_down`), fed by two `FORWARD` jump rules matching `br-lan ↔ pppoe-wan`.
+
+```json
+{
+  "t": "traffic",
+  "ts": 1798204312,
+  "items": [
+    {
+      "ip": "10.1.1.7",
+      "mac": "d0:11:e5:89:2c:56",
+      "up": 4096,
+      "down": 18342,
+      "up_total": 932696,
+      "down_total": 133512
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `up` / `down` | Byte delta in this interval |
+| `up_total` / `down_total` | Cumulative counters since the ipset members were added |
+| `mac` | Device MAC when known from the current device map |
+
+> Counters measure forwarded WAN traffic for `br-lan` clients. Local/LAN-only traffic is not counted. Accuracy requires NSS offload (`ecm`) to be unloaded.
+
+### 2.5 `dns_query` and `dns_reply`
+
+Parsed incrementally from dnsmasq's query log (`/tmp/dnsmasq-monitor.log`, configured with `log-queries=extra`). The agent skips existing log content at startup and handles truncation/rotation.
+
+```json
+{"t":"dns_query","ts":1798204303,"client":"10.1.1.7","domain":"www.example.com","qtype":"A"}
+```
+
+```json
+{
+  "t": "dns_reply",
+  "ts": 1798204303,
+  "client": "10.1.1.7",
+  "qdomain": "www.example.com",
+  "name": "www.example.com",
+  "value": "172.66.147.243",
+  "ip": "172.66.147.243"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `qtype` | DNS RR type text from dnsmasq (`A`, `AAAA`, `type=65`, etc.) |
+| `qdomain` | Original queried domain (before CNAME chain) |
+| `name` / `value` | Raw reply owner name and value (`<CNAME>` for CNAME-only replies) |
+| `ip` | Present only when `value` is an IPv4 address; used for IP→domain mapping |
+
+### 2.6 `sys`
+
+Router health snapshot, emitted every 2 seconds.
+
+```json
+{
+  "t": "sys",
+  "ts": 1798205060,
+  "cpu": 3.32,
+  "cores": 2,
+  "mem_total_kb": 183076,
+  "mem_avail_kb": 29836,
+  "mem_free_kb": 33876,
+  "mem_used_kb": 153240,
+  "mem_pct": 83.7,
+  "load1": 0.52,
+  "load5": 0.48,
+  "load15": 0.38,
+  "uptime": 1072.66
+}
+```
+
+- `cpu` is aggregate utilization percentage computed from `/proc/stat` deltas (100 × (1 − idle_delta / total_delta), idle includes iowait).
+- Memory used is `MemTotal − MemAvailable` (fallback `MemFree + Buffers + Cached`).
+- All fields are numeric; `cores` is the CPU count detected from `/proc/stat`.
+
+### 2.7 `syslog`
+
+Error/warn lines filtered incrementally from `/tmp/messages` (syslog-ng). Noisy firmware lines are suppressed (`no mesh_version`, `miwifi-roam`, `wifi_log:`, `mimesh_info`, hostapd assoc/disassoc, normal dropbear auth lines). Severity is conservative keyword-based.
+
+```json
+{
+  "t": "syslog",
+  "ts": 1798205065,
+  "level": "error",
+  "source": "kernel",
+  "message": "[ 1544.333856] wlan: [649:E:ANY] ieee80211dbg_ioctl_neighrpt: Number of reports cannot be zero"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `level` | `error` or `warn` |
+| `source` | Program name from the syslog line, or `kernel` |
+| `message` | Message body, truncated to 500 characters |
+
+---
+
+## 3. Packet capture stream
+
+`capture.sh` runs tcpdump with a single-instance PID guard (`/tmp/router-monitor-capture.pid`) and this BPF filter:
+
+```text
+((tcp port 443 and tcp[((tcp[12:1] & 0xf0) >> 2):2] = 0x1603)
+ or (tcp port 80 and (
+      tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x47455420   # GET 
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x504f5354   # POST
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x48454144   # HEAD
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x50555420   # PUT 
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x44454c45   # DELE
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x4f505449   # OPTI
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x50415443   # PATC
+   or tcp[((tcp[12:1] & 0xf0) >> 2):4] = 0x434f4e4e)) # CONN
+ or (tcp[tcpflags] & (tcp-syn|tcp-ack) = tcp-syn))
+```
+
+This keeps capture volume low (TLS ClientHello packets, first HTTP request packets, and TCP SYNs) while never storing raw packet payloads on the Mac.
+
+The Mac-side parser (`collector.py`) emits normalized `visit` events with these fields:
+
+```json
+{
+  "ts": 1798204408,
+  "client_ip": "10.1.1.7",
+  "domain": "www.example.com",
+  "dst_ip": "104.20.23.154",
+  "dst_port": 443,
+  "proto": "tcp",
+  "source": "tls",
+  "detail": ""
+}
+```
+
+| Source | Extraction | Notes |
+| --- | --- | --- |
+| `tls` | TLS record `0x16 0x03`, handshake type ClientHello → SNI extension (type 0) | SNI is lowercased; TLS 1.3 SNI is still plaintext unless ECH is used |
+| `http` | HTTP method prefix on port 80 → request line path + `Host` header | `detail` is e.g. `GET /index.html` (max 300 chars) |
+| `tcp` | TCP SYN without ACK, destination port not 80/443 | Used for non-web connections; domain resolved later via `ip_domains` when available |
+
+Parser rules:
+
+- Only IPv4, TCP, first fragment.
+- Source must be `10.1.1.*` and not `10.1.1.1` (the router itself).
+- Destination must not be a private IP.
+- VLAN-tagged Ethernet (0x8100) is supported.
+- TLS record and HTTP method filters mean each interesting packet is parsed independently; malformed or truncated payloads are ignored.
+
+---
+
+## 4. Device enrichment
+
+Implemented in `enrich.py`:
+
+- **Vendor**: MAC OUI lookup from `data/oui.txt` (9-hex MA-S prefix first, then 6-hex OUI). Locally administered MACs (bit 1 of first octet set) are labeled `随机 MAC` (random MAC) and skipped for OUI lookup.
+- **Device type**: `phone`, `tablet`, `laptop`, `desktop`, `tv`, `speaker`, `watch`, `camera`, `game`, `iot`, `printer`, `router`, `unknown`.
+  - Priority: alias overlay and DHCP hostname patterns → vendor category mapping → `unknown`.
+  - A user-set `type_override` in the device profile replaces the inferred type.
+- **Site service**: ordered suffix rules followed by keyword rules, then fallback to the registrable base domain (handling multi-part suffixes such as `.com.cn`, `.co.uk`, `.com.hk`).
+  - Explicit brand rules include first-party CDN/static/image domains, e.g. Sina (`sina.com.cn`, `sinaimg.cn`, `sinajs.cn`, `sinaedge.com`), QQ/Tencent (`qq.com`, `gtimg.cn`, `qpic.cn`, `myqcloud.com`), ByteDance (`douyin*.com`, `byteimg.com`, `bytedns*.com`, `pstatp.com`, `feishu.cn`, `doubao.com`), Baidu (`baidu.com`, `bdstatic.com`, `bcebos.com`), Apple (`apple.com`, `mzstatic.com`, `icloud.com`), Microsoft (`microsoft.com`, `microsoftonline.com`, `hotmail.com`, …), and many more.
+  - Site categories: `社交`, `社区`, `新闻资讯`, `视频`, `音乐`, `游戏`, `电商`, `支付金融`, `云服务`, `AI`, `办公协作`, `开发`, `科技数码`, `智能家居`, `运营商`, `本地生活`, `出行`, `搜索`, `工具`, `系统服务`, `教育`, `邮箱`, `其他`.
+
+---
+
+## 5. SQLite storage model
+
+Database path: `data/monitor.db` (WAL mode, `synchronous=NORMAL`).
+
+### 5.1 Durable tables
+
+| Table | Purpose | Key columns |
+| --- | --- | --- |
+| `devices` | Device inventory & totals | `mac` PK, `ip`, `hostname`, `iface`, `link`, `arp`, `first_seen`, `last_seen`, `last_lease`, `up_total`, `down_total`, `model`, `notes`, `type_override` |
+| `device_aliases` | User aliases | `mac` PK, `alias`, `updated_at` |
+| `site_sessions` | Durable per-device site sessions | `id` PK, `devkey`, `mac`, `client_ip`, `service`, `category`, `start_ts`, `end_ts`, `hits`, `domains` JSON map, `ips` JSON list, `sources` JSON list, `detail` |
+| `ip_domains` | Latest IP → domain mapping from DNS replies | `ip` PK, `domain`, `ts` |
+| `traffic_hourly` | Hourly per-device traffic | `(hour_ts, mac)` PK, `up`, `down` |
+| `dns_hourly` | Hourly DNS counts | `(hour_ts, mac, domain)` PK, `count` |
+| `metrics_hourly` | Hourly router health | `hour_ts` PK, `cpu_avg`, `cpu_max`, `mem_avg`, `mem_max`, `load1_avg`, `samples` |
+| `sys_errors` | Deduplicated router/monitor errors | `id` PK, `ts`, `last_ts`, `hits`, `level`, `source`, `message` |
+| `online_minute` | Online device count per minute | `minute` PK, `count` |
+| `device_online_minute` | Per-device online presence per minute | `(minute, mac)` PK |
+| `meta` | Compaction/migration state | `key` PK, `value` (e.g. `last_compacted_hour`, `visits_migrated`) |
+
+### 5.2 Site session semantics
+
+A `site_sessions` row is created/updated by `merge_session_row()` for every normalized visit (from DNS queries and packet capture):
+
+- Key: `devkey` = MAC address (falling back to client IP), `service` = classified site label.
+- If the latest session for `(devkey, service)` has `end_ts >= new_event_start − 120s`, the event is merged: `start_ts = min`, `end_ts = max`, `hits += hits`, domain/IP/source sets are unioned.
+- Otherwise a new session row is inserted.
+- The UI computes `ongoing` dynamically: last activity within 60s for sessions with at least one of `tls/http/tcp` sources, or within 30s for DNS-only sessions.
+- IP-literal domains and router loopback clients (`127.*`, `10.1.1.1`, `192.168.32.1`) are ignored for site sessions.
+- Visits are window-clamped when rendered: `start = max(session.start, window_start)`, `end = min(session.end, window_end)`; ongoing sessions extend to the window end.
+
+> A session therefore represents a contiguous activity interval. Gaps longer than 120 seconds start a separate session.
+
+### 5.3 Raw tables and hourly compaction
+
+Raw high-frequency tables:
+
+| Table | Sample interval | Retention before pruning |
+| --- | --- | --- |
+| `system_metrics` | ~2 s from `sys` events | 2 hours |
+| `traffic_10s` | 10 s buckets derived from `traffic` deltas | 2 hours |
+| `traffic_minute` | 1 min buckets (current hour) | deleted after hourly compaction |
+| `dns_queries` | one row per DNS query (current hour) | deleted after hourly compaction |
+| `visits` | legacy raw visit table | migrated once into `site_sessions`, then emptied |
+
+`run_compaction()` runs at startup and every 30 seconds:
+
+1. For every completed hour since `meta.last_compacted_hour`, compact:
+   - `system_metrics` → `metrics_hourly` (avg + max CPU/mem, avg load, sample count)
+   - `traffic_minute` → `traffic_hourly`, then delete that hour's minute rows
+   - `dns_queries` → `dns_hourly` (grouped by device and domain), then delete that hour's raw rows
+2. Delete raw `system_metrics` and `traffic_10s` older than 2 hours.
+3. Update `meta.last_compacted_hour`.
+4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` and `site_sessions` 90 days, `sys_errors` and online minute tables 30 days.
+
+`traffic_day_payload`, `traffic_series_payload`, and `downsample_metrics` transparently combine hourly aggregates with the still-raw current hour (and raw 10s/2s data for windows ≤ 2 hours).
+
+---
+
+## 6. HTTP API
+
+The collector serves a local HTTP server (default `127.0.0.1:8788`) and dashboard.
+
+### `GET /api/dashboard`
+
+Query parameters (all optional):
+
+| Parameter | Meaning |
+| --- | --- |
+| `activity_window` | Rolling window in seconds (60–86400), default `3600` |
+| `activity_mode=day` | Use calendar day mode with `activity_from` and `activity_to` (Unix seconds) |
+| `activity_from`, `activity_to` | Range bounds for day mode; `to` is clamped to now |
+| `device` | Device MAC to filter sessions, traffic series, top sites, and device window stats |
+| `traffic_date` | `YYYY-MM-DD` for the “Today traffic” KPI summary; defaults today |
+
+The same activity range is used for router metrics, online chart, site sessions, traffic series, and device ranking.
+
+Response shape:
+
+```json
+{
+  "now": 1798208096,
+  "status": {
+    "agent": true,
+    "capture": true,
+    "agent_age": 0,
+    "capture_age": 1,
+    "metrics_age": 1
+  },
+  "router": {
+    "ts": 1798208090, "cpu": 8.1, "cores": 2, "mem_pct": 83.4,
+    "mem_used_kb": 152000, "mem_total_kb": 183076, "mem_avail_kb": 30000,
+    "mem_free_kb": 33000, "load1": 0.4, "load5": 0.45, "load15": 0.4, "uptime": 1200.5
+  },
+  "metrics": {
+    "range": 3600, "from": 1798204496, "to": 1798208096,
+    "points": [{"ts": 1798204500, "cpu": 12.3, "mem": 83.1, "load1": 0.4}]
+  },
+  "online": {
+    "window": 3600, "from": 1798204496, "to": 1798208096,
+    "current": 13, "peak": 14,
+    "points": [{"ts": 1798204500, "count": 12}]
+  },
+  "traffic_series": {
+    "mode": "rolling", "bucket": 30,
+    "from": 1798204496, "to": 1798208096,
+    "total_up": 320000000, "total_down": 1100000000,
+    "points": [{"ts": 1798204500, "up": 100, "down": 2000}]
+  },
+  "traffic_day": {
+    "date": "2026-12-25", "total_up": 0, "total_down": 0,
+    "hours": [{"hour": 0, "up": 0, "down": 0}],
+    "devices": [{"mac": "...", "up": 0, "down": 0}],
+    "days": [{"date": "2026-12-12", "up": 0, "down": 0}]
+  },
+  "activity": {
+    "mode": "rolling", "window": 3600,
+    "from": 1798204496, "to": 1798208096, "device": null
+  },
+  "devices": [
+    {
+      "mac": "d0:11:e5:89:2c:56", "ip": "10.1.1.7",
+      "hostname": "my-macbook", "raw_hostname": "my-macbook",
+      "alias": "My Mac", "display": "My Mac",
+      "model": "MacBook Pro 14", "notes": null,
+      "type_override": null, "vendor": "Apple",
+      "auto_type": "laptop", "device_type": "laptop",
+      "iface": "br-lan", "link": "wifi", "online": true,
+      "last_seen": 1798208093, "up_total": 0, "down_total": 0,
+      "up_rate": 1234, "down_rate": 5678,
+      "window_up": 100000, "window_down": 500000,
+      "window_online_minutes": 60, "window_visits": 12
+    }
+  ],
+  "sessions": [
+    {
+      "key": "session:12", "mac": "d0:11:e5:89:2c:56", "client_ip": "10.1.1.7",
+      "service": "QQ", "category": "社交",
+      "start_ts": 1798205642, "end_ts": 1798208096,
+      "ongoing": true, "hits": 12,
+      "sources": ["dns", "tls"], "domains": ["www.qq.com"],
+      "ips": ["14.17.0.1"], "detail": "",
+      "duration": 2454
+    }
+  ],
+  "top_domains": [{"domain": "QQ", "hits": 12, "category": "社交"}],
+  "errors": [
+    {"id": 1, "ts": 1798205600, "last_ts": 1798205600, "hits": 1,
+     "level": "error", "source": "kernel", "message": "..."}
+  ]
+}
+```
+
+Notes:
+
+- `metrics`/`online`/`traffic_series` all use the unified activity range. For rolling windows ≤ 2 hours, raw 2 s metrics and 10 s traffic buckets are used; longer windows and day mode use hourly aggregates. `traffic_series.bucket` is 10–720 seconds for rolling windows and 3600 for day mode.
+- `devices` are sorted by `window_down + window_up` descending, then online, then current rate.
+- `sessions` are sorted ongoing-first then latest activity descending, capped at 120 rows. The dashboard clusters visible session rows by category/service and renders compact label + bar rows.
+- `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
+
+### `GET /api/health`
+
+Returns `{"ok": true}`.
+
+### `POST /api/alias`
+
+Legacy alias endpoint. Body: `{"mac": "...", "alias": "..."}`. Empty alias deletes.
+
+### `POST /api/device_profile`
+
+Update device metadata. Body:
+
+```json
+{
+  "mac": "d0:11:e5:89:2c:56",
+  "alias": "My Mac",
+  "model": "MacBook Pro 14",
+  "device_type": "laptop",
+  "notes": "Office machine"
+}
+```
+
+- `device_type` must be one of `""` (auto), `phone`, `tablet`, `laptop`, `desktop`, `tv`, `speaker`, `watch`, `camera`, `game`, `iot`, `printer`, `router`, `unknown`.
+- Empty `alias` removes the alias; empty `device_type` clears the type override; `model`/`notes` are stored on `devices`.
+
+---
+
+## 7. Router-side layout (`/data/router-monitor`)
+
+| File | Role |
+| --- | --- |
+| `agent.lua` | Lua 5.1 telemetry agent (uses `cjson`, `socket`, `posix`); PID guard `/tmp/router-monitor-agent.pid`; emits NDJSON to stdout |
+| `capture.sh` | Single-instance tcpdump wrapper with the BPF filter; PID guard `/tmp/router-monitor-capture.pid` |
+| `init.sh` | Idempotent persistent boot setup, also run from firewall include and cron every minute |
+| `authorized_keys` | Public key copied to `/etc/dropbear/authorized_keys` by `init.sh` |
+
+`init.sh` responsibilities on stock Xiaomi AX3000 firmware:
+
+- Unloads Qualcomm NSS offload (`rmmod ecm`) when present, so `ipset`/iptables counters and `br-lan` capture see forwarded traffic.
+- Enables root SSH key login and patches dropbear's release-channel check; persists via `/etc/crontabs/root` and a firewall include (`firewall.router_monitor`).
+- Enables dnsmasq query logging (`dhcp.@dnsmasq[0].logqueries=1`, `logfacility=/tmp/dnsmasq-monitor.log`) and restarts dnsmasq only when config changes.
+- Truncates the DNS log at 5 MB.
+
+The agent itself creates the `ipset` sets (`mon_up`, `mon_down`), the `MON_UP`/`MON_DOWN` chains, and inserts the `FORWARD` jump rules; it re-asserts them every 30 seconds.
+
+### Xiaomi AX3000 (RA80) compatibility notes
+
+- Tested on stock CN firmware `1.0.58` (upstream xmir-patcher test unit) and `1.0.61` (development router).
+- Linux 4.4.60, armv7l; `lua` already ships with `cjson`, `socket`, `posix`.
+- NSS offload (`ecm`) is the main obstacle to packet/accounting visibility; unloading it reduces peak routing throughput to software forwarding speeds.
+- `dnsmasq` runs as root and writes `/tmp/dnsmasq-monitor.log`; the log is in tmpfs and truncated/rotated by `init.sh`.
+
+---
+
+## 8. Implementing another router agent
+
+A compatible agent needs to:
+
+1. Emit NDJSON events on stdout with the schemas above (at minimum `hello`, `devices`, `traffic`, `dns_query`, `sys`; capture is optional).
+2. Provide a packet capture stream matching the pcap format and filter semantics (or send enriched `visit` events via another transport).
+3. Persist itself on reboot and restart SSH connectivity.
+4. Ensure traffic counters see all forwarded LAN/WAN packets (disable hardware offload or use a compatible accounting hook).
+5. Keep the agent lightweight: emit deltas, never store raw packets on the router, and exit on broken stdout.
+
+The Mac collector is intentionally router-agnostic; only `scripts/xiaomi_init.py`, `router/capture.sh` (interface names/BPF), and `router/init.sh` are Xiaomi-specific.

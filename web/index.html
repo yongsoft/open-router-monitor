@@ -1,0 +1,2047 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>路由器监控中心</title>
+    <script>
+      (function () {
+        var saved = null;
+        try { saved = new URLSearchParams(location.search).get("theme"); } catch (e) {}
+        if (saved !== "light" && saved !== "dark") {
+          try { saved = localStorage.getItem("router-monitor-theme"); } catch (e) {}
+        }
+        if (saved !== "light" && saved !== "dark") {
+          saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.dataset.theme = saved;
+      })();
+    </script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #080d1a;
+        --bg-2: #0d1428;
+        --panel: rgba(16, 24, 46, 0.86);
+        --panel-solid: #10182e;
+        --border: #223055;
+        --border-soft: rgba(34, 48, 85, 0.65);
+        --border-row: rgba(34, 48, 85, 0.7);
+        --border-hover: #3a4a7e;
+        --text: #e8eeff;
+        --muted: #8c9bc4;
+        --faint: #64729a;
+        --blue: #60a5fa;
+        --cyan: #22d3ee;
+        --purple: #a78bfa;
+        --pink: #f472b6;
+        --green: #34d399;
+        --amber: #fbbf24;
+        --red: #f87171;
+        --glow-1: rgba(79, 140, 255, 0.18);
+        --glow-2: rgba(167, 139, 250, 0.12);
+        --header-bg: rgba(8, 13, 26, 0.82);
+        --pill-bg: rgba(16, 24, 46, 0.8);
+        --card-bg: linear-gradient(180deg, rgba(18, 27, 52, 0.9), rgba(13, 20, 40, 0.9));
+        --card-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+        --seg-bg: rgba(8, 13, 26, 0.55);
+        --seg-active-bg: rgba(79, 140, 255, 0.2);
+        --seg-active-text: #cfe0ff;
+        --surface-1: rgba(8, 13, 26, 0.4);
+        --surface-2: rgba(8, 13, 26, 0.42);
+        --surface-3: rgba(8, 13, 26, 0.45);
+        --surface-4: rgba(8, 13, 26, 0.55);
+        --surface-5: rgba(8, 13, 26, 0.6);
+        --surface-6: rgba(8, 13, 26, 0.62);
+        --surface-7: rgba(8, 13, 26, 0.65);
+        --hover-bg: rgba(20, 30, 58, 0.72);
+        --selected-bg: rgba(24, 38, 74, 0.8);
+        --text-strong: #c7d3f5;
+        --text-bright: #dbe5ff;
+        --tooltip-bg: rgba(8, 13, 26, 0.96);
+        --tooltip-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+        --blue-soft: rgba(79, 140, 255, 0.1);
+        --blue-soft-2: rgba(79, 140, 255, 0.14);
+        --blue-soft-3: rgba(79, 140, 255, 0.16);
+        --blue-tint: rgba(96, 165, 250, 0.08);
+        --blue-tint-2: rgba(96, 165, 250, 0.12);
+        --blue-hover-border: rgba(96, 165, 250, 0.45);
+        --blue-border: rgba(96, 165, 250, 0.55);
+        --blue-border-strong: rgba(96, 165, 250, 0.85);
+        --blue-ring: rgba(96, 165, 250, 0.25);
+        --blue-focus-ring: rgba(79, 140, 255, 0.15);
+        --green-bg: rgba(52, 211, 153, 0.08);
+        --green-border: rgba(52, 211, 153, 0.42);
+        --green-border-2: rgba(52, 211, 153, 0.45);
+        --green-glow: rgba(52, 211, 153, 0.75);
+        --red-bg: rgba(248, 113, 113, 0.08);
+        --red-border: rgba(248, 113, 113, 0.5);
+        --amber-bg: rgba(251, 191, 36, 0.07);
+        --amber-border: rgba(251, 191, 36, 0.45);
+        --purple-border: rgba(167, 139, 250, 0.5);
+        --dev-dot-off: #4b5563;
+        --dev-dot-ring: #0d1428;
+        --vendor-text: #bfd4ff;
+        --vendor-border: rgba(79, 140, 255, 0.25);
+        --active-day-text: #dce8ff;
+        --filter-text: #cfe0ff;
+        --scroll-thumb: rgba(60, 80, 130, 0.55);
+        --backdrop: rgba(4, 8, 18, 0.72);
+        --dialog-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+        --c-social: #f472b6;
+        --c-news: #fbbf24;
+        --c-video: #a78bfa;
+        --c-music: #fb7185;
+        --c-game: #c084fc;
+        --c-shop: #fb923c;
+        --c-finance: #4ade80;
+        --c-cloud: #38bdf8;
+        --c-ai: #22d3ee;
+        --c-work: #60a5fa;
+        --c-dev: #4ade80;
+        --c-iot: #a3e635;
+        --c-carrier: #fbbf24;
+        --c-tool: #94a3b8;
+        --c-tech: #818cf8;
+        --c-life: #2dd4bf;
+        --c-other: #8c9bc4;
+        --track-bg: rgba(34, 48, 85, 0.22);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #eef2f9;
+        --bg-2: #e5ebf5;
+        --panel: rgba(255, 255, 255, 0.9);
+        --panel-solid: #ffffff;
+        --border: #d3dbea;
+        --border-soft: rgba(203, 213, 225, 0.85);
+        --border-row: rgba(203, 213, 225, 0.9);
+        --border-hover: #94a3b8;
+        --text: #0f172a;
+        --muted: #5b6b85;
+        --faint: #8a99b2;
+        --blue: #2563eb;
+        --cyan: #0891b2;
+        --purple: #7c3aed;
+        --pink: #db2777;
+        --green: #059669;
+        --amber: #d97706;
+        --red: #dc2626;
+        --glow-1: rgba(37, 99, 235, 0.09);
+        --glow-2: rgba(124, 58, 237, 0.07);
+        --header-bg: rgba(248, 250, 252, 0.88);
+        --pill-bg: rgba(255, 255, 255, 0.88);
+        --card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(247, 249, 252, 0.97));
+        --card-shadow: 0 10px 26px rgba(15, 23, 42, 0.07);
+        --seg-bg: rgba(241, 245, 249, 0.92);
+        --seg-active-bg: rgba(37, 99, 235, 0.12);
+        --seg-active-text: #1d4ed8;
+        --surface-1: rgba(248, 250, 252, 0.9);
+        --surface-2: rgba(248, 250, 252, 0.9);
+        --surface-3: rgba(241, 245, 249, 0.92);
+        --surface-4: #ffffff;
+        --surface-5: #f8fafc;
+        --surface-6: #f1f5f9;
+        --surface-7: #ffffff;
+        --hover-bg: rgba(239, 246, 255, 0.95);
+        --selected-bg: rgba(219, 234, 254, 0.9);
+        --text-strong: #334155;
+        --text-bright: #1e293b;
+        --tooltip-bg: rgba(255, 255, 255, 0.98);
+        --tooltip-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+        --blue-soft: rgba(37, 99, 235, 0.08);
+        --blue-soft-2: rgba(37, 99, 235, 0.11);
+        --blue-soft-3: rgba(37, 99, 235, 0.13);
+        --blue-tint: rgba(37, 99, 235, 0.08);
+        --blue-tint-2: rgba(37, 99, 235, 0.12);
+        --blue-hover-border: rgba(37, 99, 235, 0.42);
+        --blue-border: rgba(37, 99, 235, 0.46);
+        --blue-border-strong: rgba(37, 99, 235, 0.75);
+        --blue-ring: rgba(37, 99, 235, 0.18);
+        --blue-focus-ring: rgba(37, 99, 235, 0.16);
+        --green-bg: rgba(5, 150, 105, 0.08);
+        --green-border: rgba(5, 150, 105, 0.38);
+        --green-border-2: rgba(5, 150, 105, 0.42);
+        --green-glow: rgba(5, 150, 105, 0.45);
+        --red-bg: rgba(220, 38, 38, 0.07);
+        --red-border: rgba(220, 38, 38, 0.45);
+        --amber-bg: rgba(217, 119, 6, 0.08);
+        --amber-border: rgba(217, 119, 6, 0.42);
+        --purple-border: rgba(124, 58, 237, 0.42);
+        --dev-dot-off: #94a3b8;
+        --dev-dot-ring: #ffffff;
+        --vendor-text: #1d4ed8;
+        --vendor-border: rgba(37, 99, 235, 0.25);
+        --active-day-text: #1e3a8a;
+        --filter-text: #1d4ed8;
+        --scroll-thumb: rgba(148, 163, 184, 0.55);
+        --backdrop: rgba(15, 23, 42, 0.4);
+        --dialog-shadow: 0 24px 70px rgba(15, 23, 42, 0.22);
+        --c-social: #db2777;
+        --c-news: #d97706;
+        --c-video: #7c3aed;
+        --c-music: #e11d48;
+        --c-game: #9333ea;
+        --c-shop: #ea580c;
+        --c-finance: #059669;
+        --c-cloud: #0284c7;
+        --c-ai: #0891b2;
+        --c-work: #2563eb;
+        --c-dev: #059669;
+        --c-iot: #65a30d;
+        --c-carrier: #d97706;
+        --c-tool: #64748b;
+        --c-tech: #4f46e5;
+        --c-life: #0d9488;
+        --c-other: #64748b;
+        --track-bg: rgba(203, 213, 225, 0.45);
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; }
+      body {
+        background:
+          radial-gradient(1100px 620px at 85% -8%, var(--glow-1) 0%, transparent 60%),
+          radial-gradient(900px 520px at -5% 20%, var(--glow-2) 0%, transparent 55%),
+          var(--bg);
+        color: var(--text);
+      }
+      header {
+        position: sticky; top: 0; z-index: 20;
+        display: flex; align-items: center; justify-content: space-between; gap: 16px;
+        padding: 13px 24px; border-bottom: 1px solid var(--border-soft);
+        background: var(--header-bg); backdrop-filter: blur(14px);
+      }
+      .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .logo {
+        width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+        background: linear-gradient(135deg, #4f8cff, #8b5cf6);
+        color: #fff; font-size: 15px; font-weight: 800; letter-spacing: 0.5px;
+        box-shadow: 0 10px 26px rgba(79, 140, 255, 0.35);
+      }
+      h1 { font-size: 16px; margin: 0; letter-spacing: 0.3px; }
+      .subtitle { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+      .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+      .pill {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+        padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px;
+        background: var(--pill-bg); white-space: nowrap;
+      }
+      .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+      .pill.on .dot { background: var(--green); box-shadow: 0 0 10px var(--green-glow); }
+      .pill.off .dot { background: var(--red); }
+      main { max-width: 1560px; margin: 0 auto; padding: 18px 24px 48px; display: flex; flex-direction: column; gap: 14px; }
+      .card {
+        border: 1px solid var(--border-soft); border-radius: 16px;
+        background: var(--card-bg);
+        box-shadow: var(--card-shadow);
+      }
+      .card-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        padding: 12px 15px; border-bottom: 1px solid var(--border-soft);
+      }
+      .card-title { font-size: 13px; font-weight: 650; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; }
+      .card-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .card-sub { font-size: 11px; color: var(--muted); }
+      .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--seg-bg); }
+      .seg button {
+        background: transparent; border: none; color: var(--muted); font-size: 11px; padding: 5px 9px;
+        cursor: pointer; font-family: inherit; transition: background 0.15s ease, color 0.15s ease;
+      }
+      .seg button + button { border-left: 1px solid var(--border-soft); }
+      .seg button:hover { color: var(--text); background: var(--blue-soft); }
+      .seg button.active { background: var(--seg-active-bg); color: var(--seg-active-text); }
+      .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+      .kpi { padding: 14px 16px; display: flex; flex-direction: column; gap: 7px; min-height: 116px; }
+      .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .kpi-label { font-size: 12px; color: var(--muted); }
+      .kpi-icon {
+        width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+        border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+        color: var(--blue); background: color-mix(in srgb, currentColor 10%, transparent);
+      }
+      .kpi-icon svg { width: 16px; height: 16px; }
+      .kpi-icon.mem { color: var(--purple); }
+      .kpi-icon.dev { color: var(--green); }
+      .kpi-icon.net { color: var(--cyan); }
+      .kpi-value { font-size: 26px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
+      .kpi-sub { font-size: 11px; color: var(--muted); line-height: 1.45; }
+      .meter { height: 5px; border-radius: 999px; background: var(--blue-tint-2); overflow: hidden; margin-top: 2px; }
+      .meter > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4f8cff, #22d3ee); transition: width 0.3s ease; }
+      .meter.mem > i { background: linear-gradient(90deg, #a78bfa, #f472b6); }
+      .charts-row { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; }
+      .chart-wrap { position: relative; padding: 8px 10px 4px; }
+      .chart-wrap canvas { width: 100%; height: 232px; display: block; }
+      .legend { display: inline-flex; align-items: center; gap: 12px; font-size: 11px; color: var(--muted); }
+      .legend span { display: inline-flex; align-items: center; gap: 5px; }
+      .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .chart-tip {
+        position: absolute; pointer-events: none; display: none; z-index: 5;
+        background: var(--tooltip-bg); border: 1px solid var(--border); border-radius: 9px;
+        padding: 7px 9px; font-size: 11px; color: var(--text-bright); line-height: 1.55; white-space: nowrap;
+        box-shadow: var(--tooltip-shadow);
+      }
+      .main-grid { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 14px; align-items: start; }
+      .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+      .device-list { padding: 8px; max-height: 640px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
+      .device-row {
+        border: 1px solid var(--border-soft); border-radius: 13px; padding: 10px 11px;
+        background: var(--surface-1); cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+      }
+      .device-row:hover { border-color: var(--blue-hover-border); background: var(--hover-bg); }
+      .device-row.selected { border-color: var(--blue-border-strong); box-shadow: 0 0 0 1px var(--blue-ring); background: var(--selected-bg); }
+      .device-row.offline { opacity: 0.58; }
+      .dev-top { display: flex; align-items: center; gap: 10px; }
+      .dev-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .dev-rates { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 10.5px; flex: none; font-variant-numeric: tabular-nums; }
+      .dev-traffic { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; font-variant-numeric: tabular-nums; }
+      .dev-traffic .total { font-size: 12px; font-weight: 650; color: var(--text-strong); }
+      .dev-traffic .split { font-size: 10px; color: var(--muted); white-space: nowrap; }
+
+      .timebar {
+        position: sticky; top: 74px; z-index: 15;
+        display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+        padding: 12px 18px; border-radius: 18px;
+        background: var(--header-bg); backdrop-filter: blur(14px);
+      }
+      .tb-left, .tb-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .tb-title { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+      .slider-wrap { display: inline-flex; align-items: center; gap: 10px; padding: 0 4px; }
+      .slider-wrap input[type="range"] {
+        -webkit-appearance: none; appearance: none; width: 150px; height: 4px; border-radius: 999px;
+        background: var(--track-bg); outline: none; cursor: pointer;
+      }
+      .slider-wrap input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%;
+        background: var(--blue); border: 3px solid var(--panel-solid);
+        box-shadow: 0 0 0 1px var(--blue-border), 0 2px 6px rgba(0, 0, 0, 0.25); cursor: grab;
+      }
+      .slider-wrap input[type="range"]::-moz-range-thumb {
+        width: 14px; height: 14px; border-radius: 50%; background: var(--blue); border: 3px solid var(--panel-solid); cursor: grab;
+      }
+      .slider-label { font-size: 12px; color: var(--text-strong); font-weight: 600; min-width: 64px; }
+      .tb-range { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .tb-range b { color: var(--text-strong); font-weight: 600; }
+      .dev-detail-btn {
+        background: transparent; border: 1px solid transparent; color: var(--faint);
+        width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; cursor: pointer;
+        flex: none; padding: 0; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      .dev-detail-btn:hover { color: var(--blue); border-color: var(--border); background: var(--blue-soft); }
+      .dev-detail-btn svg { width: 17px; height: 17px; }
+      .device-row.selected .dev-name { color: var(--blue); }
+      .dev-chevron { width: 14px; height: 14px; color: var(--faint); flex: none; display: grid; place-items: center; }
+      .dev-chevron svg { width: 14px; height: 14px; }
+      .dev-meta { font-size: 11px; color: var(--muted); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dev-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dev-dot-off); flex: none; }
+      .device-row.online .dev-dot { background: var(--green); box-shadow: 0 0 8px var(--green-glow); }
+      .dev-name { font-size: 13px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .link-badge { font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; flex: none; }
+      .edit-btn {
+        background: transparent; border: 1px solid transparent; color: var(--faint); font-size: 11px;
+        border-radius: 7px; padding: 2px 6px; cursor: pointer; flex: none; font-family: inherit;
+      }
+      .edit-btn:hover { color: var(--blue); border-color: var(--border); background: var(--blue-soft); }
+      .down { color: var(--cyan); }
+      .up { color: var(--pink); }
+      .muted { color: var(--muted); }
+      .dev-window { color: var(--faint); font-size: 10.5px; }
+      .date-controls { display: inline-flex; align-items: center; gap: 6px; }
+      .date-controls input[type="date"] {
+        background: var(--surface-7); border: 1px solid var(--border); color: var(--text);
+        border-radius: 8px; padding: 4px 8px; font-size: 11px; font-family: inherit;
+      }
+      .icon-btn {
+        background: var(--surface-4); border: 1px solid var(--border); color: var(--muted);
+        border-radius: 8px; width: 26px; height: 26px; cursor: pointer; font-size: 13px; line-height: 1;
+        display: grid; place-items: center; font-family: inherit;
+      }
+      .icon-btn:hover { color: var(--text); border-color: var(--border-hover); }
+      .ghost-btn {
+        background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px;
+        font-size: 11px; padding: 4px 8px; cursor: pointer; font-family: inherit;
+      }
+      .ghost-btn:hover { color: var(--text); border-color: var(--border-hover); }
+      .traffic-total { font-size: 11px; color: var(--muted); }
+      .days-strip { display: flex; gap: 6px; overflow-x: auto; padding: 9px 14px 2px; }
+      .day-chip {
+        flex: none; text-align: center; border: 1px solid var(--border-soft); border-radius: 9px;
+        background: var(--surface-2); padding: 5px 8px; cursor: pointer; min-width: 74px;
+        color: var(--muted); font-size: 10px; font-family: inherit;
+      }
+      .day-chip:hover { border-color: var(--border-hover); color: var(--text); }
+      .day-chip.active { border-color: var(--blue-border-strong); background: var(--blue-soft-3); color: var(--active-day-text); }
+      .day-chip b { display: block; font-size: 10.5px; color: var(--text-strong); font-weight: 600; margin-top: 2px; }
+
+
+
+      .merge-section { padding: 8px 0 8px; }
+      .session-head-row { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center; }
+      .merge-side { padding: 0 12px 0 20px; }
+      .side-title { font-size: 13px; color: var(--muted); font-weight: 600; }
+      .side-legend { display: flex; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 7px; }
+      .side-legend span { display: inline-flex; align-items: center; gap: 5px; }
+      .side-legend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .merge-track { position: relative; min-width: 0; }
+      .merge-track canvas { height: 222px; width: 100%; display: block; }
+      .feed { padding: 8px 0 2px; display: flex; flex-direction: column; gap: 0; max-height: 440px; overflow-y: auto; }
+      .session-row {
+        display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center;
+        min-height: 36px; padding: 0; border: none; border-radius: 0;
+        background: transparent; cursor: default;
+      }
+      .session-row + .session-row { border-top: 1px solid var(--border-soft); }
+      .session-row:hover { background: var(--surface-1); }
+      .session-row.ongoing { background: linear-gradient(90deg, var(--green-bg), transparent 55%); }
+      .session-label {
+        display: flex; align-items: center; gap: 8px; min-width: 0;
+        padding: 0 12px 0 20px; font-size: 12.5px;
+      }
+      .session-cat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; }
+      .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .session-row.ongoing .session-service { color: var(--green); }
+      .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
+      .session-track { position: relative; height: 14px; margin: 0 12px 0 68px; border-radius: 999px; background: var(--track-bg); }
+      .session-bar { position: absolute; top: 1px; height: 12px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
+      .session-bar.ongoing { opacity: 1; box-shadow: 0 0 10px var(--lane-color, var(--blue)); }
+      .feed.filtered .session-device-mini { display: none; }
+      @media (max-width: 760px) {
+        .session-head-row, .session-row { grid-template-columns: 140px minmax(0, 1fr); }
+        .merge-side, .session-label { padding-left: 14px; }
+        .merge-track canvas { height: 190px; }
+      }
+      .window-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px 0; font-size: 11px; color: var(--muted); }
+      .window-summary b { color: var(--text-strong); font-weight: 600; }
+      .window-summary .sep { color: var(--faint); }
+      .merge-section { padding: 4px 10px 2px; }
+      .merge-row, .lane-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; }
+      .merge-side { padding-right: 8px; }
+      .side-title { font-size: 11px; color: var(--muted); font-weight: 600; }
+      .side-legend { display: flex; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 4px; }
+      .side-legend span { display: inline-flex; align-items: center; gap: 4px; }
+      .side-legend .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+      .down-dot { background: var(--cyan); }
+      .up-dot { background: var(--pink); }
+      .merge-track { position: relative; min-width: 0; }
+      .merge-track canvas { width: 100%; height: 184px; display: block; }
+      .lane-row { height: 25px; }
+      .lane-label { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--muted); padding-right: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .lane-label i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+      .lane-label span { overflow: hidden; text-overflow: ellipsis; }
+      .lane-track { position: relative; height: 12px; margin-left: 68px; margin-right: 12px; border-radius: 999px; background: var(--track-bg); }
+      .lane-bar { position: absolute; top: 1px; height: 10px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.86; min-width: 3px; }
+      .lane-bar.ongoing { opacity: 1; box-shadow: 0 0 8px var(--lane-color, var(--blue)); }
+      .lane-empty { font-size: 10.5px; color: var(--faint); padding: 4px 0 4px 68px; }
+      .date-controls input.active { border-color: var(--blue-border-strong); box-shadow: 0 0 0 2px var(--blue-ring); }
+      .traffic-wrap { position: relative; padding: 6px 10px 2px; }
+      .traffic-wrap canvas { width: 100%; height: 168px; display: block; }
+      .traffic-devs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 12px; }
+      .dev-pill { font-size: 10.5px; color: var(--muted); border: 1px solid var(--border-soft); border-radius: 999px; padding: 2px 8px; background: var(--surface-1); }
+      .dev-pill b { color: var(--text-strong); font-weight: 600; margin-left: 4px; }
+      .filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px 0; }
+      .filter-chip {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--filter-text);
+        border: 1px solid var(--blue-border); background: var(--blue-soft-2);
+        border-radius: 999px; padding: 3px 9px;
+      }
+      .filter-chip button { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 0 2px; }
+      .top-domains { display: flex; gap: 6px; overflow-x: auto; padding: 9px 14px 0; }
+      .domain-chip { flex: none; font-size: 10.5px; border: 1px solid var(--border-soft); border-radius: 999px; padding: 3px 8px; color: var(--text-strong); background: var(--surface-2); white-space: nowrap; }
+      .domain-chip b { color: var(--blue); margin-left: 4px; font-weight: 600; }
+
+      .cat-chip {
+        display: inline-flex; align-items: center; font-size: 9.5px; border-radius: 6px;
+        padding: 1px 6px; border: 1px solid var(--border); color: var(--muted); flex: none;
+        background: var(--surface-3); white-space: nowrap;
+      }
+      .cat-chip.cat-social { color: #f9a8d4; border-color: rgba(244, 114, 182, 0.4); background: rgba(244, 114, 182, 0.07); }
+      .cat-chip.cat-news { color: #fcd34d; border-color: rgba(251, 191, 36, 0.38); background: rgba(251, 191, 36, 0.06); }
+      .cat-chip.cat-video { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.42); background: rgba(167, 139, 250, 0.08); }
+      .cat-chip.cat-music { color: #fda4af; border-color: rgba(251, 113, 133, 0.4); background: rgba(251, 113, 133, 0.07); }
+      .cat-chip.cat-game { color: #d8b4fe; border-color: rgba(192, 132, 252, 0.42); background: rgba(192, 132, 252, 0.08); }
+      .cat-chip.cat-shop { color: #fdba74; border-color: rgba(251, 146, 60, 0.4); background: rgba(251, 146, 60, 0.07); }
+      .cat-chip.cat-finance { color: #86efac; border-color: rgba(74, 222, 128, 0.38); background: rgba(74, 222, 128, 0.06); }
+      .cat-chip.cat-cloud { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.07); }
+      .cat-chip.cat-ai { color: #67e8f9; border-color: rgba(34, 211, 238, 0.42); background: rgba(34, 211, 238, 0.08); }
+      .cat-chip.cat-work { color: #93c5fd; border-color: rgba(96, 165, 250, 0.42); background: var(--blue-tint); }
+      .cat-chip.cat-dev { color: #86efac; border-color: rgba(74, 222, 128, 0.36); background: rgba(74, 222, 128, 0.05); }
+      .cat-chip.cat-iot { color: #bef264; border-color: rgba(163, 230, 53, 0.36); background: rgba(163, 230, 53, 0.06); }
+      .cat-chip.cat-carrier { color: #fde68a; border-color: rgba(251, 191, 36, 0.34); background: rgba(251, 191, 36, 0.05); }
+      .cat-chip.cat-tool { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.06); }
+      .cat-chip.cat-tech { color: #a5b4fc; border-color: rgba(129, 140, 248, 0.4); background: rgba(129, 140, 248, 0.07); }
+      .cat-chip.cat-life { color: #5eead4; border-color: rgba(45, 212, 191, 0.38); background: rgba(45, 212, 191, 0.06); }
+      .domain-chip .cat-inline { color: var(--faint); font-size: 9.5px; margin-left: 4px; }
+
+      .feed { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; max-height: 380px; overflow-y: auto; }
+      .row {
+        display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-row);
+        border-radius: 10px; padding: 8px 10px; background: var(--surface-1);
+      }
+      .row-time { font-size: 10.5px; color: var(--muted); width: 56px; flex: none; font-variant-numeric: tabular-nums; }
+      .badge { font-size: 10px; border-radius: 999px; padding: 1px 7px; flex: none; border: 1px solid var(--border); color: var(--muted); }
+      .badge.tls { color: var(--purple); border-color: var(--purple-border); }
+      .badge.http { color: var(--amber); border-color: var(--amber-border); }
+      .badge.tcp { color: var(--blue); border-color: var(--blue-hover-border); }
+      .row-main { flex: 1; min-width: 0; }
+      .row-domain { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row-meta { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+      .row-device { font-size: 10.5px; color: var(--text-strong); flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .dev-icon-wrap { position: relative; width: 34px; height: 34px; flex: none; }
+      .dev-icon {
+        width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+        border: 1px solid var(--border); background: var(--surface-6); color: var(--muted);
+      }
+      .dev-icon svg { width: 18px; height: 18px; }
+      .dev-icon-wrap .dev-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 2px solid var(--dev-dot-ring); }
+      .type-phone { color: #60a5fa; background: rgba(96, 165, 250, 0.1); }
+      .type-tablet { color: #22d3ee; background: rgba(34, 211, 238, 0.09); }
+      .type-laptop { color: #a78bfa; background: rgba(167, 139, 250, 0.1); }
+      .type-desktop { color: #818cf8; background: rgba(129, 140, 248, 0.1); }
+      .type-tv { color: #fbbf24; background: rgba(251, 191, 36, 0.09); }
+      .type-speaker { color: #f472b6; background: rgba(244, 114, 182, 0.09); }
+      .type-watch { color: #34d399; background: rgba(52, 211, 153, 0.09); }
+      .type-camera { color: #2dd4bf; background: rgba(45, 212, 191, 0.09); }
+      .type-game { color: #c084fc; background: rgba(192, 132, 252, 0.1); }
+      .type-iot { color: #a3e635; background: rgba(163, 230, 53, 0.08); }
+      .type-printer { color: #94a3b8; background: rgba(148, 163, 184, 0.09); }
+      .type-router { color: #fb923c; background: rgba(251, 146, 60, 0.09); }
+      .type-unknown { color: #8c9bc4; }
+      .vendor-badge {
+        font-size: 10px; color: var(--vendor-text); background: var(--blue-soft);
+        border: 1px solid var(--vendor-border); border-radius: 999px; padding: 1px 7px;
+        flex: none; max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .session-row {
+        display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--border-row);
+        border-radius: 11px; padding: 9px 10px; background: var(--surface-1);
+      }
+      .session-row.ongoing { border-color: var(--green-border); background: linear-gradient(90deg, var(--green-bg), var(--surface-1)); }
+      .session-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; border: 1px solid var(--border); background: var(--surface-5); flex: none; }
+      .session-icon svg { width: 15px; height: 15px; }
+      .session-main { flex: 1; min-width: 0; }
+      .session-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .session-service { font-size: 13px; font-weight: 650; }
+      .state-ongoing {
+        display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--green);
+        border: 1px solid var(--green-border-2); border-radius: 999px; padding: 1px 7px;
+        background: var(--green-bg);
+      }
+      .state-ongoing i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: pulseDot 1.2s ease-in-out infinite; }
+      @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+      .session-meta { font-size: 11px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .session-time { font-size: 11px; color: var(--text-strong); margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+      .session-time .sep { color: var(--faint); }
+      .session-time .srcs { display: inline-flex; gap: 4px; margin-left: 2px; }
+      .session-time .badge { padding: 0 5px; font-size: 9px; }
+      .session-device { display: flex; align-items: center; gap: 6px; flex: none; max-width: 148px; font-size: 10.5px; color: var(--muted); }
+      .session-device .mini-icon { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; border: 1px solid var(--border); background: var(--surface-4); flex: none; }
+      .session-device .mini-icon svg { width: 12px; height: 12px; }
+      .feed.filtered .session-device { display: none; }
+      .errors-card .card-head { border-bottom: 1px solid var(--border-soft); }
+      .errors-list { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; max-height: 250px; overflow-y: auto; }
+      .err-row { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--border-row); border-radius: 10px; padding: 8px 10px; background: var(--surface-1); }
+      .err-badge { font-size: 9.5px; font-weight: 700; border-radius: 6px; padding: 2px 6px; flex: none; margin-top: 1px; letter-spacing: 0.04em; }
+      .err-badge.error { color: var(--red); border: 1px solid var(--red-border); background: var(--red-bg); }
+      .err-badge.warn { color: var(--amber); border: 1px solid var(--amber-border); background: var(--amber-bg); }
+      .err-main { flex: 1; min-width: 0; }
+      .err-message { font-size: 11.5px; color: var(--text-bright); word-break: break-word; line-height: 1.45; }
+      .err-meta { font-size: 10px; color: var(--muted); margin-top: 3px; }
+      .empty { text-align: center; color: var(--muted); font-size: 12px; padding: 26px 10px; }
+
+      .device-modal { display: flex; flex-direction: column; }
+      .dm-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border-soft); }
+      .dm-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; border: 1px solid var(--border); background: var(--surface-6); color: var(--blue); flex: none; }
+      .dm-icon svg { width: 22px; height: 22px; }
+      .dm-title { flex: 1; min-width: 0; }
+      .dm-name { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dm-sub { font-size: 11px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dm-state { font-size: 10px; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--border); color: var(--muted); flex: none; }
+      .dm-state.online { color: var(--green); border-color: var(--green-border); background: var(--green-bg); }
+      .dm-close { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 8px; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; flex: none; }
+      .dm-close:hover { color: var(--text); border-color: var(--border); background: var(--blue-soft); }
+      .dm-close svg { width: 16px; height: 16px; }
+      .dm-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; max-height: 62vh; overflow-y: auto; }
+      .dm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+      .dm-stat { border: 1px solid var(--border-soft); border-radius: 10px; padding: 8px 10px; background: var(--surface-1); }
+      .dm-stat .k { font-size: 10px; color: var(--muted); }
+      .dm-stat .v { font-size: 12px; font-weight: 650; margin-top: 3px; line-height: 1.35; }
+      .dm-stat .v small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
+      .dm-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .dm-form label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); }
+      .dm-form label.full { grid-column: 1 / -1; }
+      .dm-form input, .dm-form select, .dm-form textarea {
+        width: 100%; background: var(--surface-7); border: 1px solid var(--border); color: var(--text);
+        border-radius: 9px; padding: 8px 10px; font-size: 12.5px; font-family: inherit; outline: none; resize: vertical;
+      }
+      .dm-form input:disabled { opacity: 0.72; cursor: default; }
+      .dm-form input:focus, .dm-form select:focus, .dm-form textarea:focus {
+        border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-focus-ring);
+      }
+      .type-field { display: flex; align-items: center; gap: 8px; }
+      .type-field select { flex: 1; min-width: 0; }
+      .type-preview { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; border: 1px solid var(--border); flex: none; }
+      .type-preview svg { width: 17px; height: 17px; }
+      .dm-sites { display: flex; flex-direction: column; gap: 6px; }
+      .dm-sites-title { font-size: 11px; color: var(--muted); font-weight: 600; }
+      .dm-site-list { display: flex; flex-direction: column; gap: 5px; max-height: 150px; overflow-y: auto; }
+      .dm-site-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border-soft); border-radius: 9px; padding: 6px 9px; background: var(--surface-1); font-size: 11px; }
+      .dm-site-row .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+      .dm-site-name { font-weight: 600; color: var(--text-strong); flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dm-site-time { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .dm-site-hits { color: var(--faint); font-size: 10px; flex: none; }
+      .dm-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--border-soft); flex-wrap: wrap; }
+      .dm-actions { display: flex; gap: 8px; margin-left: auto; }
+      #deviceDialog { width: min(700px, 94vw); }
+      @media (max-width: 560px) {
+        .dm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dm-form { grid-template-columns: 1fr; }
+      }
+      dialog {
+        border: 1px solid var(--border); border-radius: 16px; padding: 0; background: var(--panel-solid);
+        color: var(--text); width: min(420px, 92vw); box-shadow: var(--dialog-shadow);
+      }
+      dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(3px); }
+      .dlg-head { padding: 14px 16px; border-bottom: 1px solid var(--border-soft); font-size: 14px; font-weight: 650; }
+      .dlg-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+      .dlg-body label { font-size: 11px; color: var(--muted); }
+      .dlg-body input {
+        width: 100%; background: var(--surface-7); border: 1px solid var(--border); color: var(--text);
+        border-radius: 10px; padding: 9px 11px; font-size: 13px; font-family: inherit; outline: none;
+      }
+      .dlg-body input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-focus-ring); }
+      .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-soft); }
+      .btn-primary {
+        background: linear-gradient(135deg, #4f8cff, #6d5dfc); border: none; color: #fff;
+        border-radius: 9px; padding: 7px 14px; font-size: 12px; cursor: pointer; font-family: inherit; font-weight: 600;
+      }
+      .btn-primary:hover { filter: brightness(1.08); }
+      .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 9px; padding: 7px 12px; font-size: 12px; cursor: pointer; font-family: inherit; }
+      .btn-ghost:hover { color: var(--text); }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
+
+      :root[data-theme="light"] .type-phone { color: #2563eb; background: rgba(37, 99, 235, 0.09); }
+      :root[data-theme="light"] .type-tablet { color: #0891b2; background: rgba(8, 145, 178, 0.09); }
+      :root[data-theme="light"] .type-laptop { color: #7c3aed; background: rgba(124, 58, 237, 0.09); }
+      :root[data-theme="light"] .type-desktop { color: #4f46e5; background: rgba(79, 70, 229, 0.09); }
+      :root[data-theme="light"] .type-tv { color: #b45309; background: rgba(180, 83, 9, 0.09); }
+      :root[data-theme="light"] .type-speaker { color: #be185d; background: rgba(190, 24, 93, 0.08); }
+      :root[data-theme="light"] .type-watch { color: #047857; background: rgba(4, 120, 87, 0.08); }
+      :root[data-theme="light"] .type-camera { color: #0f766e; background: rgba(15, 118, 110, 0.08); }
+      :root[data-theme="light"] .type-game { color: #7e22ce; background: rgba(126, 34, 206, 0.08); }
+      :root[data-theme="light"] .type-iot { color: #4d7c0f; background: rgba(77, 124, 15, 0.08); }
+      :root[data-theme="light"] .type-printer { color: #475569; background: rgba(71, 85, 105, 0.08); }
+      :root[data-theme="light"] .type-router { color: #c2410c; background: rgba(194, 65, 12, 0.08); }
+      :root[data-theme="light"] .type-unknown { color: var(--muted); }
+      :root[data-theme="light"] .cat-chip.cat-social { color: #be185d; border-color: rgba(190, 24, 93, 0.3); background: rgba(190, 24, 93, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-news { color: #b45309; border-color: rgba(180, 83, 9, 0.3); background: rgba(180, 83, 9, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-video { color: #6d28d9; border-color: rgba(109, 40, 217, 0.3); background: rgba(109, 40, 217, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-music { color: #be123c; border-color: rgba(190, 18, 60, 0.3); background: rgba(190, 18, 60, 0.05); }
+      :root[data-theme="light"] .cat-chip.cat-game { color: #7e22ce; border-color: rgba(126, 34, 206, 0.3); background: rgba(126, 34, 206, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-shop { color: #c2410c; border-color: rgba(194, 65, 12, 0.3); background: rgba(194, 65, 12, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-finance { color: #047857; border-color: rgba(4, 120, 87, 0.3); background: rgba(4, 120, 87, 0.05); }
+      :root[data-theme="light"] .cat-chip.cat-cloud { color: #0369a1; border-color: rgba(3, 105, 161, 0.3); background: rgba(3, 105, 161, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-ai { color: #0e7490; border-color: rgba(14, 116, 144, 0.32); background: rgba(14, 116, 144, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-work { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.3); background: rgba(29, 78, 216, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-dev { color: #047857; border-color: rgba(4, 120, 87, 0.28); background: rgba(4, 120, 87, 0.05); }
+      :root[data-theme="light"] .cat-chip.cat-iot { color: #4d7c0f; border-color: rgba(77, 124, 15, 0.3); background: rgba(77, 124, 15, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-carrier { color: #b45309; border-color: rgba(180, 83, 9, 0.28); background: rgba(180, 83, 9, 0.05); }
+      :root[data-theme="light"] .cat-chip.cat-tool { color: #475569; border-color: rgba(71, 85, 105, 0.28); background: rgba(71, 85, 105, 0.05); }
+      :root[data-theme="light"] .cat-chip.cat-tech { color: #4338ca; border-color: rgba(67, 56, 202, 0.3); background: rgba(67, 56, 202, 0.06); }
+      :root[data-theme="light"] .cat-chip.cat-life { color: #0f766e; border-color: rgba(15, 118, 110, 0.3); background: rgba(15, 118, 110, 0.05); }
+      .theme-toggle {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+        padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px;
+        background: var(--pill-bg); cursor: pointer; font-family: inherit; white-space: nowrap;
+      }
+      .theme-toggle:hover { color: var(--text); border-color: var(--border-hover); background: var(--blue-soft); }
+      .theme-toggle svg { width: 14px; height: 14px; }
+
+      body { font-size: 14px; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+      header { padding: 15px 28px; }
+      .brand { gap: 14px; }
+      .logo { width: 42px; height: 42px; border-radius: 13px; font-size: 16px; }
+      h1 { font-size: 19px; font-weight: 720; letter-spacing: 0.1px; }
+      .subtitle { font-size: 12.5px; margin-top: 4px; }
+      .pills { gap: 9px; }
+      .pill { font-size: 12.5px; padding: 6px 12px; gap: 7px; }
+      .pill .dot { width: 8px; height: 8px; }
+      .theme-toggle { font-size: 12.5px; padding: 6px 12px; }
+      main { max-width: 1600px; padding: 22px 28px 56px; gap: 18px; }
+      .card { border-radius: 20px; }
+      .card-head { padding: 15px 20px; gap: 12px; }
+      .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0.1px; gap: 9px; }
+      .card-sub { font-size: 12px; }
+      .seg { border-radius: 11px; }
+      .seg button { font-size: 12px; padding: 7px 12px; }
+      .kpis { gap: 16px; }
+      .kpi { padding: 18px 20px; gap: 9px; min-height: 142px; border-radius: 20px; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+      .kpi:hover { transform: translateY(-1px); box-shadow: var(--card-shadow), 0 10px 30px rgba(0, 0, 0, 0.12); }
+      .kpi-label { font-size: 13px; }
+      .kpi-icon { width: 36px; height: 36px; border-radius: 11px; }
+      .kpi-icon svg { width: 18px; height: 18px; }
+      .kpi-value { font-size: 34px; font-weight: 760; letter-spacing: -0.5px; }
+      .kpi-sub { font-size: 12px; line-height: 1.5; }
+      .meter { height: 6px; margin-top: 4px; }
+      .charts-row { gap: 18px; }
+      .chart-wrap { padding: 12px 14px 6px; }
+      .chart-wrap canvas { height: 252px; }
+      .legend { font-size: 12px; gap: 14px; }
+      .legend i { width: 9px; height: 9px; }
+      .chart-tip { font-size: 12px; padding: 9px 11px; border-radius: 11px; }
+      .main-grid { grid-template-columns: 384px minmax(0, 1fr); gap: 18px; }
+      .col { gap: 18px; }
+      .device-list { padding: 10px; gap: 8px; max-height: 680px; }
+      .device-row { padding: 12px 13px; border-radius: 15px; }
+      .dev-top { gap: 12px; }
+      .dev-icon-wrap, .dev-icon { width: 40px; height: 40px; }
+      .dev-icon { border-radius: 12px; }
+      .dev-icon svg { width: 20px; height: 20px; }
+      .dev-name { font-size: 14px; font-weight: 680; }
+      .dev-meta { font-size: 12px; }
+      .dev-rates { font-size: 11.5px; gap: 3px; }
+      .dev-chevron, .dev-chevron svg { width: 16px; height: 16px; }
+      .dev-traffic .total { font-size: 13.5px; }
+      .dev-traffic .split { font-size: 11px; }
+
+      .merge-section { padding: 8px 0 8px; }
+      .merge-head { display: flex; align-items: center; gap: 14px; padding: 2px 20px 4px; }
+      .merge-track canvas { height: 222px; width: 100%; display: block; }
+      .feed { padding: 10px 10px 2px; gap: 9px; max-height: 620px; }
+      .session-row { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 12px 0; border-radius: 14px; }
+      .session-top { padding: 0 14px; }
+      .session-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .session-top .session-icon { flex: none; }
+      .session-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .session-hits { font-size: 11px; color: var(--muted); font-weight: 500; }
+      .session-row .session-meta { margin: 0; padding: 0 14px 0 60px; }
+      .session-row .session-time { margin: 0; padding: 0 14px 0 60px; }
+      .session-track { position: relative; height: 10px; margin: 6px 12px 0 68px; border-radius: 999px; background: var(--track-bg); }
+      .session-bar { position: absolute; top: 0; height: 10px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
+      .session-bar.ongoing { opacity: 1; box-shadow: 0 0 10px var(--lane-color, var(--blue)); }
+      .feed.filtered .session-device { display: none; }
+      .session-device { margin-left: auto; }
+      .window-summary { padding: 12px 20px 0; font-size: 12.5px; gap: 10px; }
+      .window-summary b { font-size: 13px; }
+      .merge-section { padding: 8px 14px 4px; }
+      .merge-row, .lane-row { grid-template-columns: 112px minmax(0, 1fr); }
+      .side-title { font-size: 13px; }
+      .side-legend { font-size: 12px; gap: 10px; margin-top: 7px; }
+      .side-legend .dot { width: 8px; height: 8px; }
+      .merge-track canvas { height: 222px; }
+      .lane-row { height: 30px; }
+      .lane-label { font-size: 12.5px; gap: 8px; }
+      .lane-label i { width: 8px; height: 8px; }
+      .lane-track { height: 14px; margin-left: 68px; margin-right: 12px; }
+      .lane-bar { top: 1.5px; height: 11px; }
+      .lane-empty { font-size: 12px; }
+      .top-domains { padding: 13px 20px 0; gap: 8px; }
+      .domain-chip { font-size: 12px; padding: 5px 11px; }
+      .domain-chip b { font-size: 12px; margin-left: 5px; }
+      .domain-chip .cat-inline { font-size: 11px; }
+      .cat-chip { font-size: 11px; padding: 2px 8px; border-radius: 7px; }
+      .filter-bar { padding: 11px 20px 0; gap: 8px; }
+      .filter-chip { font-size: 12px; padding: 5px 11px; }
+      .filter-chip button { font-size: 13px; }
+      .feed { padding: 14px 16px 16px; gap: 9px; max-height: 480px; }
+      .session-row { padding: 12px 14px; gap: 12px; border-radius: 14px; }
+      .session-icon { width: 34px; height: 34px; border-radius: 10px; }
+      .session-icon svg { width: 18px; height: 18px; }
+      .session-title { gap: 9px; }
+      .session-service { font-size: 14.5px; font-weight: 680; }
+      .state-ongoing { font-size: 11px; padding: 2px 9px; gap: 6px; }
+      .state-ongoing i { width: 7px; height: 7px; }
+      .session-meta { font-size: 12px; margin-top: 4px; }
+      .session-time { font-size: 12px; margin-top: 6px; gap: 8px; }
+      .session-time .badge { padding: 1px 6px; font-size: 10px; }
+      .session-device { font-size: 12px; gap: 7px; }
+      .session-device .mini-icon { width: 24px; height: 24px; border-radius: 8px; }
+      .session-device .mini-icon svg { width: 14px; height: 14px; }
+      .errors-list { padding: 10px 16px 16px; gap: 8px; }
+      .err-row { padding: 11px 13px; border-radius: 12px; }
+      .err-badge { font-size: 10.5px; padding: 3px 8px; }
+      .err-message { font-size: 13px; }
+      .err-meta { font-size: 11.5px; margin-top: 4px; }
+      .empty { font-size: 13px; padding: 34px 12px; }
+      .date-controls input[type="date"] { font-size: 12px; padding: 6px 9px; border-radius: 9px; }
+      .ghost-btn { font-size: 12px; padding: 6px 11px; border-radius: 9px; }
+      dialog { border-radius: 20px; }
+      #deviceDialog { width: min(760px, 95vw); }
+      .dm-head { padding: 20px 22px; gap: 14px; }
+      .dm-icon { width: 48px; height: 48px; border-radius: 14px; }
+      .dm-icon svg { width: 26px; height: 26px; }
+      .dm-name { font-size: 18px; }
+      .dm-sub { font-size: 12.5px; margin-top: 4px; }
+      .dm-state { font-size: 11px; padding: 3px 10px; }
+      .dm-close { width: 32px; height: 32px; border-radius: 9px; }
+      .dm-close svg { width: 18px; height: 18px; }
+      .dm-body { padding: 18px 22px; gap: 16px; max-height: 64vh; }
+      .dm-stats { gap: 10px; }
+      .dm-stat { padding: 11px 13px; border-radius: 12px; }
+      .dm-stat .k { font-size: 11px; }
+      .dm-stat .v { font-size: 14px; margin-top: 4px; }
+      .dm-stat .v small { font-size: 11px; }
+      .dm-form { gap: 12px; }
+      .dm-form label { font-size: 12px; gap: 6px; }
+      .dm-form input, .dm-form select, .dm-form textarea { font-size: 14px; padding: 10px 12px; border-radius: 11px; }
+      .type-preview { width: 40px; height: 40px; border-radius: 11px; }
+      .type-preview svg { width: 20px; height: 20px; }
+      .dm-sites-title { font-size: 12px; }
+      .dm-site-list { max-height: 180px; gap: 6px; }
+      .dm-site-row { padding: 8px 11px; font-size: 12px; border-radius: 10px; gap: 10px; }
+      .dm-site-name { font-size: 12.5px; }
+      .dm-site-time { font-size: 12px; }
+      .dm-site-hits { font-size: 11px; }
+      .dm-foot { padding: 14px 22px; }
+      .btn-primary, .btn-ghost { font-size: 13px; padding: 9px 16px; border-radius: 10px; }
+      .dm-actions { gap: 10px; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+
+      .merge-section { padding: 8px 0 8px; }
+      .session-head-row { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center; }
+      .merge-side { padding: 0 12px 0 20px; }
+      .merge-track { position: relative; min-width: 0; }
+      .merge-track canvas { height: 222px; width: 100%; display: block; }
+      .feed { padding: 8px 0 2px; gap: 0; max-height: 440px; overflow-y: auto; }
+      .session-row {
+        display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center;
+        min-height: 36px; height: 36px; padding: 0; border: none; border-radius: 0;
+        background: transparent; cursor: default; gap: 0;
+      }
+      .session-row + .session-row { border-top: 1px solid var(--border-soft); }
+      .session-row:hover { background: var(--surface-1); }
+      .session-row.ongoing { background: linear-gradient(90deg, var(--green-bg), transparent 55%); border-color: var(--border-soft); }
+      .session-label { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 20px; font-size: 12.5px; }
+      .session-cat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+      .session-service { font-weight: 650; color: var(--text-strong); white-space: nowrap; }
+      .session-device-mini { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .session-row.ongoing .session-service { color: var(--green); }
+      .ongoing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: pulseDot 1.2s ease-in-out infinite; }
+      .session-track { position: relative; height: 14px; margin: 0 12px 0 68px; border-radius: 999px; background: var(--track-bg); }
+      .session-bar { position: absolute; top: 1px; height: 12px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
+      .session-bar.ongoing { opacity: 1; box-shadow: 0 0 10px var(--lane-color, var(--blue)); }
+      .feed.filtered .session-device-mini { display: none; }
+      @media (max-width: 760px) {
+        .session-head-row, .session-row { grid-template-columns: 140px minmax(0, 1fr); }
+        .merge-side, .session-label { padding-left: 14px; }
+        .merge-track canvas { height: 190px; }
+      }
+
+      .session-head-row { grid-template-columns: 170px minmax(0, 1fr); }
+      .merge-side { padding: 0 10px 0 20px; }
+      .merge-track canvas { height: 200px; }
+      .feed { padding: 4px 0 0; max-height: 330px; }
+      .session-row {
+        grid-template-columns: 170px minmax(0, 1fr);
+        min-height: 27px; height: 27px;
+      }
+      .session-label { padding: 0 10px 0 20px; font-size: 12px; gap: 7px; }
+      .session-cat-dot { width: 6px; height: 6px; }
+      .ongoing-dot { width: 6px; height: 6px; }
+      .session-track { height: 10px; margin: 0 12px 0 68px; }
+      .session-bar { top: 1px; height: 8px; }
+      @media (max-width: 760px) {
+        .session-head-row, .session-row { grid-template-columns: 120px minmax(0, 1fr); }
+        .session-label, .merge-side { padding-left: 14px; }
+        .merge-track canvas { height: 170px; }
+      }
+      @media (max-width: 1120px) {
+        .charts-row { grid-template-columns: 1fr; }
+        .main-grid { grid-template-columns: 1fr; }
+        .device-list { max-height: 420px; }
+      }
+      @media (max-width: 760px) {
+        header { padding: 11px 14px; }
+        .timebar { position: static; padding: 11px 12px; gap: 10px; }
+        .slider-wrap input[type="range"] { width: 110px; }
+        .subtitle { display: none; }
+        main { padding: 12px 12px 36px; }
+        .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .kpi-value { font-size: 22px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <div class="logo">RM</div>
+        <div>
+          <h1>路由器监控中心</h1>
+          <p class="subtitle">Xiaomi AX3000 · 资源 · 设备 · 流量 · 行为</p>
+        </div>
+      </div>
+      <div class="pills">
+        <div class="pill" id="pillAgent"><span class="dot"></span><span id="agentText">采集流</span></div>
+        <div class="pill" id="pillCapture"><span class="dot"></span><span id="captureText">抓包流</span></div>
+        <div class="pill on"><span class="dot"></span><span id="metricsText">系统指标</span></div>
+        <div class="pill"><span id="clockText">--:--:--</span></div>
+        <button class="theme-toggle" id="themeToggle" type="button" title="切换深色 / 明亮主题">
+          <span id="themeToggleIcon"></span><span id="themeToggleText">明亮</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="card timebar" aria-label="全局时间窗口">
+        <div class="tb-left">
+          <span class="tb-title">时间窗口</span>
+          <div class="seg" id="globalRangeSeg">
+            <button type="button" data-index="0">10 分钟</button>
+            <button type="button" data-index="2" class="active">1 小时</button>
+            <button type="button" data-index="4">6 小时</button>
+            <button type="button" data-index="6">24 小时</button>
+          </div>
+          <div class="slider-wrap">
+            <input type="range" id="rangeSlider" min="0" max="6" step="1" value="2" aria-label="滑动时间窗口长度" />
+            <span class="slider-label" id="sliderLabel">1 小时</span>
+          </div>
+        </div>
+        <div class="tb-right">
+          <span class="tb-range" id="globalRangeText">--</span>
+          <div class="date-controls">
+            <input type="date" id="windowDate" title="选择日期按天查看" />
+            <button class="ghost-btn" id="clearDayBtn" type="button" style="display:none">返回滑动</button>
+          </div>
+        </div>
+      </section>
+      <section class="kpis">
+        <div class="card kpi">
+          <div class="kpi-top"><span class="kpi-label">路由器 CPU</span><span class="kpi-icon cpu" id="kpiIcoCpu"></span></div>
+          <div class="kpi-value" id="kpiCpu">--</div>
+          <div class="meter"><i id="cpuMeter" style="width:0%"></i></div>
+          <div class="kpi-sub" id="kpiCpuSub">等待数据…</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-top"><span class="kpi-label">内存使用</span><span class="kpi-icon mem" id="kpiIcoMem"></span></div>
+          <div class="kpi-value" id="kpiMem">--</div>
+          <div class="meter mem"><i id="memMeter" style="width:0%"></i></div>
+          <div class="kpi-sub" id="kpiMemSub">等待数据…</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-top"><span class="kpi-label">在线设备</span><span class="kpi-icon dev" id="kpiIcoDev"></span></div>
+          <div class="kpi-value" id="kpiOnline">--</div>
+          <div class="kpi-sub" id="kpiOnlineSub">等待数据…</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-top"><span class="kpi-label" id="kpiTrafficLabel">今日流量</span><span class="kpi-icon net" id="kpiIcoNet"></span></div>
+          <div class="kpi-value" id="kpiTraffic">--</div>
+          <div class="kpi-sub" id="kpiTrafficSub">等待数据…</div>
+        </div>
+      </section>
+
+      <section class="charts-row">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">路由器资源
+              <span class="legend"><span><i style="background:var(--blue)"></i>CPU</span><span><i style="background:var(--purple)"></i>内存</span></span>
+            </div>
+            <div class="card-sub">跟随全局时间窗口</div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="cpuChart"></canvas>
+            <div class="chart-tip" id="cpuTip"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">在线设备</div>
+            <div class="card-sub" id="onlineWindowLabel">跟随全局时间窗口</div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="onlineChart"></canvas>
+            <div class="chart-tip" id="onlineTip"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="main-grid">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">在线设备</div>
+            <div class="card-sub" id="deviceCount">--</div>
+          </div>
+          <div class="device-list" id="deviceList"></div>
+        </div>
+
+        <div class="col">
+          <div class="card" id="unifiedCard">
+            <div class="card-head">
+              <div class="card-title">站点与流量 <span class="card-sub">统一时间窗口 · 流量与站点会话叠加</span></div>
+              <div class="card-head-right">
+                <div class="card-sub" id="unifiedRangeHint">跟随全局时间窗口</div>
+              </div>
+            </div>
+            <div class="filter-bar" id="filterBar" style="display:none"></div>
+            <div class="window-summary" id="windowSummary"></div>
+            <div class="merge-section">
+              <div class="session-head-row">
+                <div class="merge-side">
+                  <div class="side-title">流量</div>
+                  <div class="side-legend"><span><i class="dot down-dot"></i>下载</span><span><i class="dot up-dot"></i>上传</span></div>
+                </div>
+                <div class="merge-track">
+                  <canvas id="trafficChart"></canvas>
+                  <div class="chart-tip" id="trafficTip"></div>
+                </div>
+              </div>
+              <div class="feed" id="feed"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card errors-card">
+        <div class="card-head">
+          <div class="card-title">系统异常</div>
+          <div class="card-sub" id="errorCount">--</div>
+        </div>
+        <div class="errors-list" id="errorsList"></div>
+      </section>
+    </main>
+
+    <dialog id="deviceDialog">
+      <div class="device-modal">
+        <div class="dm-head">
+          <span class="dm-icon" id="dmIcon"></span>
+          <div class="dm-title">
+            <div class="dm-name" id="dmName">设备</div>
+            <div class="dm-sub" id="dmSub"></div>
+          </div>
+          <span class="dm-state" id="dmState"></span>
+          <button class="dm-close" id="dmClose" type="button" title="关闭"></button>
+        </div>
+        <div class="dm-body">
+          <div class="dm-stats" id="dmStats"></div>
+          <div class="dm-form">
+            <label>设备名称
+              <input id="dmAlias" maxlength="60" placeholder="例如：客厅电视、我的 MacBook" autocomplete="off" />
+            </label>
+            <label>设备型号
+              <input id="dmModel" maxlength="80" placeholder="例如：MacBook Pro 14 / MatePad Air" autocomplete="off" />
+            </label>
+            <label>设备类型
+              <div class="type-field">
+                <select id="dmType"></select>
+                <span class="type-preview" id="dmTypePreview"></span>
+              </div>
+            </label>
+            <label>厂商 / 网络
+              <input id="dmInfo" disabled />
+            </label>
+            <label class="full">备注
+              <textarea id="dmNotes" rows="2" maxlength="500" placeholder="例如：书房设备、主要办公机"></textarea>
+            </label>
+          </div>
+          <div class="dm-sites">
+            <div class="dm-sites-title">当前窗口主要站点</div>
+            <div class="dm-site-list" id="dmSites"></div>
+          </div>
+        </div>
+        <div class="dm-foot">
+          <button class="ghost-btn" id="dmFilter" type="button">在行为记录中筛选</button>
+          <div class="dm-actions">
+            <button class="btn-ghost" id="dmCancel" type="button">取消</button>
+            <button class="btn-primary" id="dmSave" type="button">保存修改</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      const CHART_PALETTE = {
+        dark: {
+          grid: "rgba(34, 48, 85, 0.55)", axis: "#64729a", pointer: "rgba(147, 197, 253, 0.55)", dotBorder: "#0b1020",
+          cpu: "#60a5fa", cpuFill: "rgba(96, 165, 250, 0.22)", mem: "#a78bfa", memFill: "rgba(167, 139, 250, 0.14)",
+          online: "#34d399", onlineFill: "rgba(52, 211, 153, 0.22)",
+          down: "rgba(96, 165, 250, 0.8)", downActive: "rgba(96, 165, 250, 1)",
+          up: "rgba(244, 114, 182, 0.75)", upActive: "rgba(244, 114, 182, 1)",
+          trafficDown: "#22d3ee", trafficDownFill: "rgba(34, 211, 238, 0.16)",
+          trafficUp: "#f472b6", trafficUpFill: "rgba(244, 114, 182, 0.14)",
+        },
+        light: {
+          grid: "rgba(203, 213, 225, 0.85)", axis: "#64748b", pointer: "rgba(37, 99, 235, 0.42)", dotBorder: "#ffffff",
+          cpu: "#2563eb", cpuFill: "rgba(37, 99, 235, 0.14)", mem: "#7c3aed", memFill: "rgba(124, 58, 237, 0.1)",
+          online: "#059669", onlineFill: "rgba(5, 150, 105, 0.14)",
+          down: "rgba(8, 145, 178, 0.82)", downActive: "#0e7490",
+          up: "rgba(219, 39, 119, 0.75)", upActive: "#be185d",
+          trafficDown: "#0891b2", trafficDownFill: "rgba(8, 145, 178, 0.13)",
+          trafficUp: "#db2777", trafficUpFill: "rgba(219, 39, 119, 0.11)",
+        },
+      };
+
+      function getTheme() {
+        return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      }
+
+      function chartPalette() {
+        return CHART_PALETTE[getTheme()];
+      }
+
+      const WINDOW_STEPS = [
+        { sec: 600, label: "10 分钟" },
+        { sec: 1800, label: "30 分钟" },
+        { sec: 3600, label: "1 小时" },
+        { sec: 10800, label: "3 小时" },
+        { sec: 21600, label: "6 小时" },
+        { sec: 43200, label: "12 小时" },
+        { sec: 86400, label: "24 小时" },
+      ];
+
+      const state = {
+        data: null,
+        rangeIndex: 2,
+        windowSeconds: 3600,
+        activityMode: "rolling",
+        dayDate: null,
+        rangeTimer: null,
+        selectedMac: null,
+        editingMac: null,
+        deviceMap: new Map(),
+        ipMap: new Map(),
+        deviceRows: new Map(),
+        deviceOrder: [],
+        hover: { cpu: null, online: null, traffic: null },
+        drawing: { cpu: null, online: null, traffic: null },
+      };
+
+      function todayStr() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+
+      function shiftDate(dateStr, delta) {
+        const parts = dateStr.split("-").map(Number);
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        d.setDate(d.getDate() + delta);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+
+      function pad(n) { return String(n).padStart(2, "0"); }
+
+      function fmtTime(ts, withDate) {
+        if (!ts) return "--:--:--";
+        const d = new Date(ts * 1000);
+        const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        return withDate ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${t}` : t;
+      }
+
+      function fmtClock(ts) {
+        const d = new Date(ts * 1000);
+        return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function fmtMonthDayTime(ts) {
+        const d = new Date(ts * 1000);
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function fmtBytes(v) {
+        v = Number(v) || 0;
+        if (v < 1024) return `${Math.round(v)} B`;
+        const units = ["KB", "MB", "GB", "TB"];
+        let i = -1;
+        do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
+        return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
+      }
+
+      function fmtRate(v) {
+        v = Number(v) || 0;
+        if (v < 1) return "0 B/s";
+        return `${fmtBytes(v)}/s`;
+      }
+
+      function linkLabel(link) {
+        if (link === "wifi") return "Wi-Fi";
+        if (link === "wired") return "有线";
+        if (link === "miot") return "IoT";
+        return "";
+      }
+
+      function escapeHtml(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[c]));
+      }
+
+      const ICON_SVG = {
+        phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/> <path d="M12 18h.01"/>',
+        tablet: '<rect width="16" height="20" x="4" y="2" rx="2" ry="2"/> <line x1="12" x2="12.01" y1="18" y2="18"/>',
+        laptop: '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+        desktop: '<rect width="20" height="14" x="2" y="3" rx="2"/> <line x1="8" x2="16" y1="21" y2="21"/> <line x1="12" x2="12" y1="17" y2="21"/>',
+        tv: '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/> <polyline points="17 2 12 7 7 2"/>',
+        speaker: '<rect width="16" height="20" x="4" y="2" rx="2"/> <path d="M12 6h.01"/> <circle cx="12" cy="14" r="4"/> <path d="M12 14h.01"/>',
+        watch: '<circle cx="12" cy="12" r="6"/> <polyline points="12 10 12 12 13 13"/> <path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/> <path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"/>',
+        camera: '<path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"/> <path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"/> <path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"/> <path d="M2 21v-4"/> <path d="M7 9h.01"/>',
+        game: '<line x1="6" x2="10" y1="11" y2="11"/> <line x1="8" x2="8" y1="9" y2="13"/> <line x1="15" x2="15.01" y1="12" y2="12"/> <line x1="18" x2="18.01" y1="10" y2="10"/> <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+        iot: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/> <path d="M9 18h6"/> <path d="M10 22h4"/>',
+        printer: '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/> <rect x="6" y="14" width="12" height="8" rx="1"/>',
+        router: '<rect width="20" height="8" x="2" y="14" rx="2"/> <path d="M6.01 18H6"/> <path d="M10.01 18H10"/> <path d="M15 10v4"/> <path d="M17.84 7.17a4 4 0 0 0-5.66 0"/> <path d="M20.66 4.34a8 8 0 0 0-11.31 0"/>',
+        unknown: '<circle cx="12" cy="12" r="10"/> <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/> <path d="M12 17h.01"/>',
+        cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/> <rect width="6" height="6" x="9" y="9" rx="1"/> <path d="M15 2v2"/> <path d="M15 20v2"/> <path d="M2 15h2"/> <path d="M2 9h2"/> <path d="M20 15h2"/> <path d="M20 9h2"/> <path d="M9 2v2"/> <path d="M9 20v2"/>',
+        mem: '<path d="M6 19v-3"/> <path d="M10 19v-3"/> <path d="M14 19v-3"/> <path d="M18 19v-3"/> <path d="M8 11V9"/> <path d="M16 11V9"/> <path d="M12 11V9"/> <path d="M2 15h20"/> <path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z"/>',
+        dev: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/> <circle cx="9" cy="7" r="4"/> <path d="M22 21v-2a4 4 0 0 0-3-3.87"/> <path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        net: '<path d="m3 16 4 4 4-4"/> <path d="M7 20V4"/> <path d="m21 8-4-4-4 4"/> <path d="M17 4v16"/>',
+        close: '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>',
+        chevron: '<path d="m9 18 6-6-6-6"/>',
+        edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/> <path d="m15 5 4 4"/>',
+        filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+        globe: '<circle cx="12" cy="12" r="10"/> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/> <path d="M2 12h20"/>',
+        link: '<path d="M12 20h.01"/> <path d="M2 8.82a15 15 0 0 1 20 0"/> <path d="M5 12.859a10 10 0 0 1 14 0"/> <path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+      };
+
+      function iconSvg(type) {
+        const body = ICON_SVG[type] || ICON_SVG.unknown;
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      }
+
+      function deviceName(mac, ip) {
+        const d = state.deviceMap.get(mac) || (ip && state.ipMap.get(ip));
+        if (!d) return ip || mac || "未知设备";
+        return d.display || d.alias || d.hostname || d.ip || d.mac;
+      }
+
+      function deviceIconClass(mac, ip) {
+        const d = state.deviceMap.get(mac) || (ip && state.ipMap.get(ip));
+        return d && d.device_type ? d.device_type : "unknown";
+      }
+
+      const CATEGORY_CLASS = {
+        "社交": "cat-social", "社区": "cat-social", "新闻资讯": "cat-news", "视频": "cat-video",
+        "音乐": "cat-music", "游戏": "cat-game", "电商": "cat-shop", "支付金融": "cat-finance",
+        "云服务": "cat-cloud", "AI": "cat-ai", "办公协作": "cat-work", "开发": "cat-dev",
+        "智能家居": "cat-iot", "运营商": "cat-carrier", "工具": "cat-tool", "搜索": "cat-tool",
+        "系统服务": "cat-tool", "科技数码": "cat-tech", "本地生活": "cat-life", "出行": "cat-life",
+        "教育": "cat-work", "邮箱": "cat-work",
+      };
+
+      function categoryChip(category, extraClass) {
+        if (!category) return "";
+        const cls = CATEGORY_CLASS[category] || "";
+        return `<span class="cat-chip ${cls} ${extraClass || ""}">${escapeHtml(category)}</span>`;
+      }
+
+      function setupCanvas(canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(10, Math.floor(rect.width));
+        const h = Math.max(10, Math.floor(rect.height));
+        if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w, h };
+      }
+
+      function drawAxes(ctx, w, h, pad, yTicks, yLabels, xLabels, yMax) {
+        const C = chartPalette();
+        ctx.font = '11px ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif';
+        ctx.textBaseline = "middle";
+        for (const t of yTicks) {
+          const y = pad.t + (1 - t / yMax) * (h - pad.t - pad.b);
+          ctx.strokeStyle = C.grid;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 4]);
+          ctx.beginPath();
+          ctx.moveTo(pad.l, y + 0.5);
+          ctx.lineTo(w - pad.r, y + 0.5);
+          ctx.stroke();
+          const label = yLabels ? yLabels(t) : String(Math.round(t));
+          ctx.fillStyle = C.axis;
+          ctx.textAlign = "right";
+          ctx.fillText(label, pad.l - 7, y);
+        }
+        ctx.setLineDash([]);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        for (const xl of xLabels) {
+          ctx.fillStyle = C.axis;
+          ctx.fillText(xl.label, xl.x, h - pad.b + 7);
+        }
+      }
+
+      function drawLineChart(canvas, tip, points, opts) {
+        const C = chartPalette();
+        const { ctx, w, h } = setupCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        const pad = { l: opts.padL || 34, r: opts.padR || 12, t: 12, b: 24 };
+        const plotW = w - pad.l - pad.r;
+        const plotH = h - pad.t - pad.b;
+        const nowTs = state.data ? state.data.now : Math.floor(Date.now() / 1000);
+        const endTs = opts.endTs != null ? opts.endTs : nowTs;
+        const startTs = opts.startTs != null ? opts.startTs : (nowTs - (opts.range || 3600));
+        const range = Math.max(1, endTs - startTs);
+        const yMax = opts.yMax || 100;
+        const yTicks = opts.yTicks;
+        const xLabels = [];
+        const ticks = 4;
+        for (let i = 0; i <= ticks; i++) {
+          const ts = startTs + (range * i) / ticks;
+          const x = pad.l + (plotW * i) / ticks;
+          const label = opts.labelFmt ? opts.labelFmt(ts) : (range > 43200 ? fmtMonthDayTime(ts) : fmtClock(ts));
+          const halfLabel = label.length * 3.3 + 2;
+          xLabels.push({ x: Math.min(w - pad.r - halfLabel, Math.max(pad.l, x)), label });
+        }
+        drawAxes(ctx, w, h, pad, yTicks, opts.yLabels, xLabels, yMax);
+        if (!points || !points.length) {
+          ctx.fillStyle = C.axis;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = '12px ui-sans-serif, system-ui, "PingFang SC", sans-serif';
+          ctx.fillText(opts.emptyText || "正在积累数据…", w / 2, h / 2);
+          state.drawing[opts.key] = null;
+          return;
+        }
+        const xOf = (ts) => pad.l + ((ts - startTs) / range) * plotW;
+        const yOf = (v) => pad.t + (1 - Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
+        const series = opts.series;
+        for (const s of series) {
+          if (!s.values || !s.values.length) continue;
+          const valid = s.values.filter((p) => p[s.key] != null);
+          if (!valid.length) continue;
+          const pts = valid.map((p) => [xOf(p.ts), yOf(p[s.key])]);
+          const trace = () => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            if (pts.length === 2) {
+              ctx.lineTo(pts[1][0], pts[1][1]);
+              return;
+            }
+            for (let i = 1; i < pts.length - 1; i++) {
+              const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+              const my = (pts[i][1] + pts[i + 1][1]) / 2;
+              ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+            }
+            const lastPt = pts[pts.length - 1];
+            ctx.lineTo(lastPt[0], lastPt[1]);
+          };
+          trace();
+          if (s.fill) {
+            ctx.lineTo(pts[pts.length - 1][0], pad.t + plotH);
+            ctx.lineTo(pts[0][0], pad.t + plotH);
+            ctx.closePath();
+            const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + plotH);
+            grad.addColorStop(0, s.fill);
+            grad.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = grad;
+            ctx.fill();
+            trace();
+          }
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 2.2;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.stroke();
+          if (valid.length <= 40) {
+            for (const p of valid) {
+              ctx.beginPath();
+              ctx.arc(xOf(p.ts), yOf(p[s.key]), 2.8, 0, Math.PI * 2);
+              ctx.fillStyle = s.color;
+              ctx.fill();
+            }
+          }
+        }
+        const hover = state.hover[opts.key];
+        if (hover != null && points.length) {
+          let nearest = points[0];
+          let best = Infinity;
+          for (const p of points) {
+            const d = Math.abs(xOf(p.ts) - hover);
+            if (d < best) { best = d; nearest = p; }
+          }
+          const hx = xOf(nearest.ts);
+          ctx.strokeStyle = C.pointer;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(hx, pad.t);
+          ctx.lineTo(hx, pad.t + plotH);
+          ctx.stroke();
+          for (const s of series) {
+            const val = nearest[s.key];
+            if (val == null) continue;
+            ctx.beginPath();
+            ctx.arc(hx, yOf(val), 3.4, 0, Math.PI * 2);
+            ctx.fillStyle = s.color;
+            ctx.fill();
+            ctx.strokeStyle = C.dotBorder;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          if (tip) {
+            const tooltipTime = range > 43200 ? fmtMonthDayTime(nearest.ts) : fmtTime(nearest.ts);
+            const rows = [`<div style="color:var(--muted);margin-bottom:2px">${tooltipTime}</div>`];
+            for (const s of series) {
+              const val = nearest[s.key];
+              if (val == null) continue;
+              rows.push(`<div><span style="color:${s.color}">●</span> ${s.name} ${opts.tipFmt ? opts.tipFmt(val) : val.toFixed(1)}</div>`);
+            }
+            tip.innerHTML = rows.join("");
+            tip.style.display = "block";
+            const tipX = Math.min(w - 130, Math.max(8, hx + 10));
+            tip.style.left = `${tipX}px`;
+            tip.style.top = `12px`;
+          }
+        } else if (tip) {
+          tip.style.display = "none";
+        }
+        state.drawing[opts.key] = { xOf, pad, plotW, points };
+      }
+
+      function bindChartHover(canvas, key, tip, redraw) {
+        canvas.addEventListener("mousemove", (ev) => {
+          const rect = canvas.getBoundingClientRect();
+          const x = ev.clientX - rect.left;
+          const d = state.drawing[key];
+          if (!d) return;
+          if (x >= d.pad.l && x <= rect.width - d.pad.r) {
+            if (state.hover[key] !== x) {
+              state.hover[key] = x;
+              redraw();
+            }
+          }
+        });
+        canvas.addEventListener("mouseleave", () => {
+          state.hover[key] = null;
+          if (tip) tip.style.display = "none";
+          redraw();
+        });
+      }
+
+      function drawCharts() {
+        const d = state.data;
+        if (!d) return;
+        const C = chartPalette();
+        const metricsPoints = d.metrics.points || [];
+        drawLineChart(document.getElementById("cpuChart"), document.getElementById("cpuTip"), metricsPoints, {
+          key: "cpu",
+          startTs: d.metrics.from != null ? d.metrics.from : d.activity.from,
+          endTs: d.metrics.to != null ? d.metrics.to : d.activity.to,
+          yMax: 100,
+          yTicks: [0, 25, 50, 75, 100],
+          yLabels: (t) => `${t}%`,
+          tipFmt: (v) => `${v.toFixed(1)}%`,
+          series: [
+            { key: "cpu", name: "CPU", color: C.cpu, values: metricsPoints, fill: C.cpuFill },
+            { key: "mem", name: "内存", color: C.mem, values: metricsPoints, fill: C.memFill },
+          ],
+        });
+        const onlinePoints = d.online.points || [];
+        const maxOnline = Math.max(1, ...onlinePoints.map((p) => p.count || 0));
+        const yMaxOnline = Math.max(2, Math.ceil(maxOnline / 2) * 2);
+        drawLineChart(document.getElementById("onlineChart"), document.getElementById("onlineTip"), onlinePoints, {
+          key: "online",
+          startTs: d.online.from != null ? d.online.from : d.activity.from,
+          endTs: d.online.to != null ? d.online.to : d.activity.to,
+          yMax: yMaxOnline,
+          yTicks: [0, yMaxOnline / 2, yMaxOnline],
+          yLabels: (t) => String(Math.round(t)),
+          tipFmt: (v) => `在线 ${Math.round(v)} 台`,
+          emptyText: "正在收集在线设备历史…",
+          series: [
+            { key: "count", name: "在线设备", color: C.online, values: onlinePoints, fill: C.onlineFill },
+          ],
+        });
+        const tseries = d.traffic_series || { points: [], from: d.activity.from, to: d.activity.to };
+        const tpoints = tseries.points || [];
+        const maxTraffic = Math.max(1024, ...tpoints.map((p) => Math.max(p.down || 0, p.up || 0)));
+        const yMaxTraffic = maxTraffic * 1.12;
+        const trafficRange = Math.max(1, (tseries.to || d.activity.to) - (tseries.from || d.activity.from));
+        drawLineChart(document.getElementById("trafficChart"), document.getElementById("trafficTip"), tpoints, {
+          key: "traffic",
+          padL: 68,
+          padR: 12,
+          startTs: tseries.from != null ? tseries.from : d.activity.from,
+          endTs: tseries.to != null ? tseries.to : d.activity.to,
+          yMax: yMaxTraffic,
+          yTicks: [0, yMaxTraffic / 2, yMaxTraffic],
+          yLabels: (t) => fmtBytes(t),
+          labelFmt: (ts) => fmtClock(ts),
+          tipFmt: (v) => fmtBytes(v),
+          emptyText: "该时间窗口暂无流量数据",
+          series: [
+            { key: "down", name: "下载", color: C.trafficDown, values: tpoints, fill: C.trafficDownFill },
+            { key: "up", name: "上传", color: C.trafficUp, values: tpoints, fill: C.trafficUpFill },
+          ],
+        });
+      }
+
+      function renderStatus(d) {
+        const agentOk = d.status.agent;
+        const capOk = d.status.capture;
+        const metricsOk = d.router != null;
+        document.getElementById("pillAgent").className = `pill ${agentOk ? "on" : "off"}`;
+        document.getElementById("pillCapture").className = `pill ${capOk ? "on" : "off"}`;
+        document.getElementById("agentText").textContent = agentOk ? "采集流正常" : "采集流断开";
+        document.getElementById("captureText").textContent = capOk ? "抓包流正常" : "抓包流断开";
+        const metricsPill = document.getElementById("metricsText").parentElement;
+        metricsPill.className = `pill ${metricsOk ? "on" : "off"}`;
+        document.getElementById("metricsText").textContent = metricsOk ? "系统指标正常" : "系统指标缺失";
+        document.getElementById("clockText").textContent = fmtTime(d.now);
+      }
+
+      function renderKpis(d) {
+        const r = d.router;
+        if (r) {
+          document.getElementById("kpiCpu").textContent = `${(r.cpu || 0).toFixed(1)}%`;
+          document.getElementById("cpuMeter").style.width = `${Math.min(100, r.cpu || 0)}%`;
+          document.getElementById("kpiCpuSub").textContent = `${r.cores || 2} 核 · 负载 ${(r.load1 || 0).toFixed(2)} / ${(r.load5 || 0).toFixed(2)} / ${(r.load15 || 0).toFixed(2)}`;
+          document.getElementById("kpiMem").textContent = `${(r.mem_pct || 0).toFixed(1)}%`;
+          document.getElementById("memMeter").style.width = `${Math.min(100, r.mem_pct || 0)}%`;
+          document.getElementById("kpiMemSub").textContent = `已用 ${fmtBytes((r.mem_used_kb || 0) * 1024)} / 共 ${fmtBytes((r.mem_total_kb || 0) * 1024)}`;
+        } else {
+          document.getElementById("kpiCpu").textContent = "--";
+          document.getElementById("kpiMem").textContent = "--";
+          document.getElementById("kpiCpuSub").textContent = "等待路由器上报…";
+          document.getElementById("kpiMemSub").textContent = "等待路由器上报…";
+        }
+        document.getElementById("kpiOnline").textContent = String(d.online.current ?? 0);
+        document.getElementById("kpiOnlineSub").textContent = `共 ${d.devices.length} 台设备 · 窗口峰值 ${d.online.peak ?? d.online.current ?? 0} 台`;
+        const day = d.traffic_day;
+        const total = (day.total_up || 0) + (day.total_down || 0);
+        document.getElementById("kpiTrafficLabel").textContent = day.date === todayStr() ? "今日流量" : `${day.date.slice(5)} 流量`;
+        document.getElementById("kpiTraffic").textContent = fmtBytes(total);
+        document.getElementById("kpiTrafficSub").innerHTML = `<span class="down">下载 ${fmtBytes(day.total_down)}</span> · <span class="up">上传 ${fmtBytes(day.total_up)}</span>`;
+      }
+
+      function windowSortLabel(a) {
+        if (a.mode === "day") return "按天";
+        return windowLabel(a.window);
+      }
+
+      function fmtRangeText(a, now) {
+        const endLabel = a.to >= now - 2 ? "现在" : fmtSmartTime(a.to, now);
+        return `${fmtSmartTime(a.from, now)} – ${endLabel}`;
+      }
+
+      function updateRangeControls() {
+        const dayMode = state.activityMode === "day";
+        document.querySelectorAll("#globalRangeSeg button").forEach((b) => {
+          b.classList.toggle("active", !dayMode && Number(b.dataset.index) === state.rangeIndex);
+        });
+        const slider = document.getElementById("rangeSlider");
+        slider.value = String(state.rangeIndex);
+        document.getElementById("sliderLabel").textContent = dayMode ? "按天" : WINDOW_STEPS[state.rangeIndex].label;
+        const dateInput = document.getElementById("windowDate");
+        dateInput.classList.toggle("active", dayMode);
+        document.getElementById("clearDayBtn").style.display = dayMode ? "" : "none";
+        if (!dayMode) dateInput.value = todayStr();
+      }
+
+      function createDeviceRow() {
+        const row = document.createElement("div");
+        row.className = "device-row";
+        row.innerHTML = `
+          <div class="dev-top">
+            <span class="dev-icon-wrap">
+              <span class="dev-icon"></span>
+              <span class="dev-dot"></span>
+            </span>
+            <div class="dev-main">
+              <span class="dev-name"></span>
+              <span class="dev-meta"></span>
+            </div>
+            <div class="dev-traffic">
+              <span class="total"></span>
+              <span class="split"><span class="down"></span> <span class="up"></span></span>
+            </div>
+            <button class="dev-detail-btn" type="button" title="设备详情" aria-label="设备详情">${iconSvg("chevron")}</button>
+          </div>
+        `;
+        const refs = {
+          el: row,
+          iconWrap: row.querySelector(".dev-icon"),
+          name: row.querySelector(".dev-name"),
+          meta: row.querySelector(".dev-meta"),
+          total: row.querySelector(".total"),
+          down: row.querySelector(".down"),
+          up: row.querySelector(".up"),
+          detailBtn: row.querySelector(".dev-detail-btn"),
+          iconType: null,
+        };
+        row.addEventListener("click", () => {
+          const mac = row.dataset.mac;
+          if (!mac) return;
+          state.selectedMac = state.selectedMac === mac ? null : mac;
+          for (const [m, item] of state.deviceRows.entries()) {
+            item.el.classList.toggle("selected", m === state.selectedMac);
+          }
+          refresh();
+        });
+        refs.detailBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const mac = row.dataset.mac;
+          if (mac) openDeviceDialog(mac);
+        });
+        return refs;
+      }
+
+      function updateDeviceRow(refs, dev) {
+        const type = dev.device_type || "unknown";
+        refs.el.dataset.mac = dev.mac;
+        refs.el.className = `device-row${dev.online ? " online" : " offline"}${state.selectedMac === dev.mac ? " selected" : ""}`;
+        if (refs.iconType !== type) {
+          refs.iconType = type;
+          refs.iconWrap.className = `dev-icon type-${type}`;
+          refs.iconWrap.innerHTML = iconSvg(type);
+        }
+        refs.name.textContent = dev.display || dev.ip || dev.mac;
+        const meta = [dev.vendor, dev.model, dev.ip, linkLabel(dev.link)].filter(Boolean).join(" · ");
+        refs.meta.textContent = meta;
+        const down = dev.window_down || 0;
+        const up = dev.window_up || 0;
+        refs.total.textContent = fmtBytes(down + up);
+        refs.down.textContent = `↓${fmtBytes(down)}`;
+        refs.up.textContent = `↑${fmtBytes(up)}`;
+      }
+
+      function renderDevices(d) {
+        const el = document.getElementById("deviceList");
+        const onlineCount = d.devices.filter((x) => x.online).length;
+        const a = d.activity || { mode: "rolling", window: 3600 };
+        document.getElementById("deviceCount").textContent = `${onlineCount} 在线 · 按${windowSortLabel(a)}流量排名`;
+        if (!d.devices.length) {
+          el.innerHTML = '<div class="empty">等待设备发现…</div>';
+          return;
+        }
+        const sorted = [...d.devices].sort((x, y) => {
+          const tx = (x.window_down || 0) + (x.window_up || 0);
+          const ty = (y.window_down || 0) + (y.window_up || 0);
+          if (ty !== tx) return ty - tx;
+          if (x.online !== y.online) return x.online ? -1 : 1;
+          const rx = (x.down_rate || 0) + (x.up_rate || 0);
+          const ry = (y.down_rate || 0) + (y.up_rate || 0);
+          if (ry !== rx) return ry - rx;
+          return String(x.ip || "").localeCompare(String(y.ip || ""));
+        });
+        const active = new Set(sorted.map((dev) => dev.mac));
+        for (const [mac, refs] of state.deviceRows.entries()) {
+          if (!active.has(mac)) {
+            refs.el.remove();
+            state.deviceRows.delete(mac);
+          }
+        }
+        for (const dev of sorted) {
+          let refs = state.deviceRows.get(dev.mac);
+          if (!refs) {
+            refs = createDeviceRow();
+            state.deviceRows.set(dev.mac, refs);
+          }
+          updateDeviceRow(refs, dev);
+        }
+        const desired = sorted.map((dev) => dev.mac);
+        const orderChanged = desired.length !== state.deviceOrder.length ||
+          desired.some((mac, i) => state.deviceOrder[i] !== mac);
+        if (orderChanged) {
+          const fragment = document.createDocumentFragment();
+          for (const mac of desired) fragment.appendChild(state.deviceRows.get(mac).el);
+          el.innerHTML = "";
+          el.appendChild(fragment);
+          state.deviceOrder = desired;
+        }
+      }
+
+      const CATEGORY_KEY = {
+        "社交": "social", "社区": "social", "新闻资讯": "news", "视频": "video", "音乐": "music",
+        "游戏": "game", "电商": "shop", "支付金融": "finance", "云服务": "cloud", "AI": "ai",
+        "办公协作": "work", "开发": "dev", "智能家居": "iot", "运营商": "carrier", "工具": "tool",
+        "搜索": "tool", "系统服务": "tool", "科技数码": "tech", "本地生活": "life", "出行": "life",
+        "教育": "work", "邮箱": "work",
+      };
+
+      function categoryColor(category) {
+        return `var(--c-${CATEGORY_KEY[category] || "other"})`;
+      }
+
+      function windowLabel(windowSec) {
+        const exact = WINDOW_STEPS.find((x) => x.sec === Number(windowSec));
+        if (exact) return `最近 ${exact.label}`;
+        const sec = Math.max(60, Number(windowSec) || 3600);
+        if (sec < 3600) return `最近 ${Math.round(sec / 60)} 分钟`;
+        if (sec < 86400) return `最近 ${(sec / 3600).toFixed(sec % 3600 === 0 ? 0 : 1)} 小时`;
+        return "最近 24 小时";
+      }
+
+      function renderWindowSummary(d) {
+        const a = d.activity;
+        const ts = d.traffic_series || { total_up: 0, total_down: 0 };
+        let rangeName = windowLabel(a.window);
+        if (a.mode === "day") rangeName = `按天 · ${state.dayDate || todayStr()}`;
+        const endLabel = a.to >= d.now - 2 ? "现在" : fmtSmartTime(a.to, d.now);
+        document.getElementById("windowSummary").innerHTML = `
+          <span>窗口 <b>${escapeHtml(rangeName)}</b></span>
+          <span class="sep">·</span>
+          <span>${fmtRangeText(a, d.now)}</span>
+          <span class="sep">·</span>
+          <span>下载 <b class="down">${fmtBytes(ts.total_down)}</b></span>
+          <span class="sep">·</span>
+          <span>上传 <b class="up">${fmtBytes(ts.total_up)}</b></span>
+          <span class="sep">·</span>
+          <span>站点会话 <b>${(d.sessions || []).length}</b></span>
+        `;
+      }
+
+      function fmtSmartTime(ts, now) {
+        const d = new Date(ts * 1000);
+        const n = new Date(now * 1000);
+        const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        if (d.toDateString() === n.toDateString()) return t;
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${t}`;
+      }
+
+      function fmtDuration(seconds) {
+        seconds = Math.max(0, Math.round(seconds));
+        if (seconds < 60) return `${seconds} 秒`;
+        if (seconds < 3600) return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+        return `${Math.floor(seconds / 3600)} 小时 ${Math.floor((seconds % 3600) / 60)} 分`;
+      }
+
+      function renderActivity(d) {
+        const filterBar = document.getElementById("filterBar");
+        if (state.selectedMac) {
+          const dev = state.deviceMap.get(state.selectedMac);
+          const detail = dev ? ` · 窗口在线 ${dev.window_online_minutes} 分钟 · ${dev.window_visits} 条访问` : "";
+          filterBar.style.display = "flex";
+          filterBar.innerHTML = `<span class="filter-chip">当前设备：${escapeHtml(deviceName(state.selectedMac))}${detail} <button type="button" id="clearDeviceFilter">×</button></span>`;
+          const btn = document.getElementById("clearDeviceFilter");
+          if (btn) btn.addEventListener("click", () => { state.selectedMac = null; refresh(); });
+        } else {
+          filterBar.style.display = "none";
+        }
+        const feed = document.getElementById("feed");
+        feed.classList.toggle("filtered", Boolean(state.selectedMac));
+        const keepScroll = feed.scrollTop;
+        const sessions = d.sessions || [];
+        if (!sessions.length) {
+          feed.innerHTML = '<div class="empty">该时间窗口内暂无站点会话</div>';
+          return;
+        }
+        feed.innerHTML = "";
+        const now = d.now;
+        const a = d.activity;
+        const span = Math.max(1, a.to - a.from);
+        for (const s of sessions) {
+          const row = document.createElement("div");
+          row.className = `session-row${s.ongoing ? " ongoing" : ""}`;
+          const type = deviceIconClass(s.mac, s.client_ip);
+          const startText = fmtSmartTime(s.start_ts, now);
+          const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, now);
+          const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
+          const sources = (s.sources || []).map((src) => src === "tls" ? "TLS" : src === "http" ? "HTTP" : src === "dns" ? "DNS" : "TCP").join("/");
+          const domains = (s.domains || []).slice(0, 4).join(", ");
+          const deviceText = deviceName(s.mac, s.client_ip);
+          const title = `${s.service}${s.category ? "（" + s.category + "）" : ""} · ${deviceText} · ${startText} → ${endText} · 持续 ${fmtDuration(dur)} · ${s.hits} 次${domains ? " · " + domains : ""}${sources ? " · " + sources : ""}`;
+          const startPos = Math.max(s.start_ts, a.from);
+          const endPos = Math.min(s.end_ts, a.to);
+          const left = ((startPos - a.from) / span) * 100;
+          const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
+          row.title = title;
+          row.innerHTML = `
+            <div class="session-label">
+              <span class="session-cat-dot" style="background:${categoryColor(s.category)}"></span>
+              <span class="session-service">${escapeHtml(s.service)}</span>
+              ${s.ongoing ? '<span class="ongoing-dot"></span>' : ""}
+            </div>
+            <div class="session-track">
+              <div class="session-bar${s.ongoing ? " ongoing" : ""}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(s.category)}"></div>
+            </div>
+          `;
+          feed.appendChild(row);
+        }
+        feed.scrollTop = keepScroll;
+      }
+
+      function renderErrors(d) {
+        const errors = d.errors || [];
+        const errCount = errors.filter((e) => e.level === "error").length;
+        const warnCount = errors.filter((e) => e.level !== "error").length;
+        document.getElementById("errorCount").textContent = errors.length ? `${errCount} 错误 · ${warnCount} 警告` : "暂无异常";
+        const el = document.getElementById("errorsList");
+        if (!errors.length) {
+          el.innerHTML = '<div class="empty">路由器运行正常，暂无系统异常</div>';
+          return;
+        }
+        el.innerHTML = "";
+        for (const item of errors) {
+          const row = document.createElement("div");
+          row.className = "err-row";
+          const level = item.level === "error" ? "error" : "warn";
+          row.innerHTML = `
+            <span class="err-badge ${level}">${level === "error" ? "ERROR" : "WARN"}</span>
+            <div class="err-main">
+              <div class="err-message">${escapeHtml(item.message)}</div>
+              <div class="err-meta">${fmtTime(item.last_ts, true)} · ${escapeHtml(item.source)}${item.hits > 1 ? ` · 出现 ${item.hits} 次` : ""}</div>
+            </div>
+          `;
+          el.appendChild(row);
+        }
+      }
+
+      function render(d) {
+        state.data = d;
+        state.deviceMap = new Map();
+        state.ipMap = new Map();
+        for (const dev of d.devices) {
+          state.deviceMap.set(dev.mac, dev);
+          if (dev.ip) state.ipMap.set(dev.ip, dev);
+        }
+        updateRangeControls();
+        const a = d.activity;
+        const rangeName = a.mode === "day" ? `按天 · ${state.dayDate || todayStr()}` : windowLabel(a.window);
+        document.getElementById("globalRangeText").innerHTML = `<b>${escapeHtml(rangeName)}</b> · ${fmtRangeText(a, d.now)}`;
+        document.getElementById("onlineWindowLabel").textContent = `跟随窗口 · ${a.mode === "day" ? "按天" : windowLabel(a.window)}`;
+        document.getElementById("unifiedRangeHint").textContent = `跟随窗口 · ${a.mode === "day" ? "按天" : windowLabel(a.window)}`;
+        renderStatus(d);
+        renderKpis(d);
+        renderDevices(d);
+        renderWindowSummary(d);
+        renderActivity(d);
+        renderErrors(d);
+        drawCharts();
+      }
+
+      const DEVICE_TYPES = [
+        ["", "自动识别"],
+        ["phone", "手机"],
+        ["tablet", "平板"],
+        ["laptop", "笔记本"],
+        ["desktop", "台式机 / 电脑"],
+        ["tv", "电视"],
+        ["speaker", "音箱"],
+        ["watch", "手表 / 手环"],
+        ["camera", "摄像头"],
+        ["game", "游戏机"],
+        ["iot", "智能家居"],
+        ["printer", "打印机"],
+        ["router", "路由器"],
+        ["unknown", "未知设备"],
+      ];
+
+      function initDeviceTypeOptions() {
+        const sel = document.getElementById("dmType");
+        sel.innerHTML = DEVICE_TYPES.map(([value, label]) =>
+          `<option value="${value}">${label}</option>`
+        ).join("");
+      }
+
+      function updateTypePreview() {
+        const dev = state.deviceMap.get(state.editingMac);
+        if (!dev) return;
+        const chosen = document.getElementById("dmType").value || dev.auto_type || dev.device_type || "unknown";
+        const preview = document.getElementById("dmTypePreview");
+        preview.className = `type-preview type-${chosen}`;
+        preview.innerHTML = iconSvg(chosen);
+      }
+
+      function openDeviceDialog(mac) {
+        const dev = state.deviceMap.get(mac);
+        if (!dev) return;
+        state.editingMac = mac;
+        const type = dev.device_type || "unknown";
+        const iconEl = document.getElementById("dmIcon");
+        iconEl.className = `dm-icon type-${type}`;
+        iconEl.innerHTML = iconSvg(type);
+        document.getElementById("dmName").textContent = dev.display;
+        const subParts = [dev.ip, dev.mac, dev.vendor, dev.model].filter(Boolean);
+        document.getElementById("dmSub").textContent = subParts.join(" · ");
+        const stateEl = document.getElementById("dmState");
+        stateEl.textContent = dev.online ? "在线" : "离线";
+        stateEl.className = `dm-state${dev.online ? " online" : ""}`;
+        document.getElementById("dmClose").innerHTML = iconSvg("close");
+        document.getElementById("dmAlias").value = dev.alias || "";
+        document.getElementById("dmModel").value = dev.model || "";
+        document.getElementById("dmNotes").value = dev.notes || "";
+        document.getElementById("dmInfo").value = [dev.vendor || "未知厂商", linkLabel(dev.link) || dev.iface || "未知网络"].join(" · ");
+        const sel = document.getElementById("dmType");
+        sel.value = dev.type_override || "";
+        if (sel.value !== (dev.type_override || "")) sel.value = "";
+        updateTypePreview();
+        document.getElementById("dmStats").innerHTML = `
+          <div class="dm-stat"><div class="k">当前速率</div><div class="v"><span class="down">↓ ${fmtRate(dev.down_rate)}</span><small><span class="up">↑ ${fmtRate(dev.up_rate)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">当前窗口流量</div><div class="v"><span class="down">↓ ${fmtBytes(dev.window_down)}</span><small><span class="up">↑ ${fmtBytes(dev.window_up)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">累计流量</div><div class="v"><span class="down">↓ ${fmtBytes(dev.down_total)}</span><small><span class="up">↑ ${fmtBytes(dev.up_total)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">窗口内活跃</div><div class="v">${dev.window_online_minutes} 分钟<small>${dev.window_visits} 条访问</small></div></div>
+        `;
+        const sessions = (state.data.sessions || []).filter((s) => s.mac === dev.mac || (dev.ip && s.client_ip === dev.ip));
+        const sitesEl = document.getElementById("dmSites");
+        if (!sessions.length) {
+          sitesEl.innerHTML = '<div class="empty" style="padding:10px">当前窗口暂无站点访问</div>';
+        } else {
+          sitesEl.innerHTML = sessions.slice(0, 12).map((s) => {
+            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, state.data.now);
+            return `<div class="dm-site-row">
+              <i class="dot" style="background:${categoryColor(s.category)}"></i>
+              <span class="dm-site-name">${escapeHtml(s.service)}</span>
+              ${categoryChip(s.category)}
+              <span class="dm-site-time">${fmtSmartTime(s.start_ts, state.data.now)} → ${endText} · ${fmtDuration(s.ongoing ? Math.max(0, state.data.now - s.start_ts) : s.duration)}</span>
+              <span class="dm-site-hits">${s.hits} 次</span>
+            </div>`;
+          }).join("");
+        }
+        const dlg = document.getElementById("deviceDialog");
+        if (dlg.showModal) dlg.showModal();
+      }
+
+      document.getElementById("dmType").addEventListener("change", updateTypePreview);
+
+      document.getElementById("dmClose").addEventListener("click", () => {
+        state.editingMac = null;
+        document.getElementById("deviceDialog").close();
+      });
+
+      document.getElementById("dmCancel").addEventListener("click", () => {
+        state.editingMac = null;
+        document.getElementById("deviceDialog").close();
+      });
+
+      document.getElementById("dmFilter").addEventListener("click", () => {
+        const mac = state.editingMac;
+        if (!mac) return;
+        state.selectedMac = mac;
+        state.editingMac = null;
+        document.getElementById("deviceDialog").close();
+        refresh();
+        const card = document.getElementById("unifiedCard");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      document.getElementById("dmSave").addEventListener("click", async () => {
+        if (!state.editingMac) return;
+        const btn = document.getElementById("dmSave");
+        btn.disabled = true;
+        try {
+          const payload = {
+            mac: state.editingMac,
+            alias: document.getElementById("dmAlias").value.trim(),
+            model: document.getElementById("dmModel").value.trim(),
+            device_type: document.getElementById("dmType").value,
+            notes: document.getElementById("dmNotes").value.trim(),
+          };
+          const res = await fetch("/api/device_profile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) throw new Error("保存失败");
+          state.editingMac = null;
+          document.getElementById("deviceDialog").close();
+          refresh();
+        } catch (e) {
+          alert(e.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      function selectRollingIndex(index) {
+        state.rangeIndex = Math.max(0, Math.min(WINDOW_STEPS.length - 1, Number(index)));
+        state.windowSeconds = WINDOW_STEPS[state.rangeIndex].sec;
+        state.activityMode = "rolling";
+        state.dayDate = null;
+        updateRangeControls();
+        refresh();
+      }
+
+      document.getElementById("globalRangeSeg").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-index]");
+        if (!btn) return;
+        selectRollingIndex(Number(btn.dataset.index));
+      });
+
+      const rangeSlider = document.getElementById("rangeSlider");
+      rangeSlider.addEventListener("input", () => {
+        const idx = Number(rangeSlider.value);
+        state.rangeIndex = idx;
+        state.windowSeconds = WINDOW_STEPS[idx].sec;
+        state.activityMode = "rolling";
+        state.dayDate = null;
+        updateRangeControls();
+        clearTimeout(state.rangeTimer);
+        state.rangeTimer = setTimeout(refresh, 160);
+      });
+      rangeSlider.addEventListener("change", () => {
+        clearTimeout(state.rangeTimer);
+        refresh();
+      });
+
+      document.getElementById("windowDate").addEventListener("change", (ev) => {
+        if (!ev.target.value) return;
+        state.activityMode = "day";
+        state.dayDate = ev.target.value;
+        updateRangeControls();
+        refresh();
+      });
+
+      document.getElementById("clearDayBtn").addEventListener("click", () => {
+        state.activityMode = "rolling";
+        state.dayDate = null;
+        updateRangeControls();
+        refresh();
+      });
+
+      bindChartHover(document.getElementById("cpuChart"), "cpu", document.getElementById("cpuTip"), drawCharts);
+      bindChartHover(document.getElementById("onlineChart"), "online", document.getElementById("onlineTip"), drawCharts);
+      bindChartHover(document.getElementById("trafficChart"), "traffic", document.getElementById("trafficTip"), drawCharts);
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(drawCharts, 120);
+      });
+
+      async function refresh() {
+        const params = new URLSearchParams();
+        if (state.activityMode === "day" && state.dayDate) {
+          const parts = state.dayDate.split("-").map(Number);
+          const start = Math.floor(new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime() / 1000);
+          const end = Math.floor(new Date(parts[0], parts[1] - 1, parts[2] + 1, 0, 0, 0, 0).getTime() / 1000);
+          params.set("activity_mode", "day");
+          params.set("activity_from", String(start));
+          params.set("activity_to", String(end));
+        } else {
+          params.set("activity_window", String(state.windowSeconds));
+        }
+        params.set("traffic_date", todayStr());
+        if (state.selectedMac) params.set("device", state.selectedMac);
+        try {
+          const res = await fetch(`/api/dashboard?${params.toString()}`, { cache: "no-store" });
+          if (!res.ok) throw new Error("bad status");
+          render(await res.json());
+        } catch (e) {
+          document.getElementById("pillAgent").className = "pill off";
+          document.getElementById("pillCapture").className = "pill off";
+        }
+      }
+
+      const SUN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+      const MOON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
+
+      function updateThemeToggle() {
+        const light = getTheme() === "light";
+        document.getElementById("themeToggleIcon").innerHTML = light ? MOON_ICON : SUN_ICON;
+        document.getElementById("themeToggleText").textContent = light ? "深色" : "明亮";
+      }
+
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        const next = getTheme() === "light" ? "dark" : "light";
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem("router-monitor-theme", next); } catch (e) {}
+        updateThemeToggle();
+        drawCharts();
+      });
+
+      document.getElementById("kpiIcoCpu").innerHTML = iconSvg("cpu");
+      document.getElementById("kpiIcoMem").innerHTML = iconSvg("mem");
+      document.getElementById("kpiIcoDev").innerHTML = iconSvg("dev");
+      document.getElementById("kpiIcoNet").innerHTML = iconSvg("net");
+      initDeviceTypeOptions();
+      updateThemeToggle();
+      updateRangeControls();
+      document.getElementById("windowDate").value = todayStr();
+      refresh();
+      setInterval(refresh, 3000);
+    </script>
+  </body>
+</html>
