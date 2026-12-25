@@ -19,6 +19,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Device enrichment** — MAC OUI vendor lookup, device-type inference, editable alias, model, type, and notes from a device detail dialog.
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
 - **Local reports** — `report.py` prints a daily per-device behavior report using the compacted data.
+- **Chinese and English UI** — built-in language toggle with Chinese as the default; preference is persisted in browser storage.
 - **Dark and light themes** — responsive UI with smooth charts and a device detail dialog.
 
 | Light theme | Device details |

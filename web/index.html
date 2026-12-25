@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>路由器监控中心</title>
+    <title data-i18n="pageTitle">路由器监控中心</title>
     <script>
       (function () {
         var saved = null;
@@ -15,6 +15,11 @@
           saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         }
         document.documentElement.dataset.theme = saved;
+        var lang = null;
+        try { lang = localStorage.getItem("router-monitor-lang"); } catch (e) {}
+        if (lang !== "en" && lang !== "zh") lang = "zh";
+        document.documentElement.dataset.lang = lang;
+        document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
       })();
     </script>
     <style>
@@ -904,6 +909,31 @@
 
       .dev-icon, .dm-icon, .sm-device-icon, .session-icon { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 8px rgba(0, 0, 0, 0.12); }
       .dev-icon svg, .dm-icon svg, .sm-device-icon svg, .session-icon svg, .kpi-icon svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18)); }
+
+      :root {
+        --font-sans: "SF Pro Text", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      body { font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5; letter-spacing: 0.005em; }
+      h1 { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+      .subtitle { font-weight: 400; letter-spacing: 0.01em; font-size: 12px; }
+      .card-title { font-weight: 600; font-size: 14.5px; letter-spacing: 0.005em; }
+      .kpi-label { font-weight: 500; font-size: 12.5px; }
+      .kpi-value { font-weight: 700; font-size: 32px; letter-spacing: -0.02em; }
+      .kpi-sub { font-size: 11.5px; }
+      .dev-name { font-weight: 600; font-size: 13.5px; }
+      .dev-meta { font-size: 11.5px; }
+      .dev-traffic .total { font-weight: 600; font-size: 13px; }
+      .dev-traffic .split { font-size: 10.5px; }
+      .dev-state { font-weight: 500; font-size: 10.5px; }
+      .session-service { font-weight: 600; }
+      .session-label { font-size: 12px; }
+      .window-summary { font-size: 12px; }
+      .dm-name, .sm-name { font-weight: 700; letter-spacing: -0.01em; }
+      .dm-stat .v, .sm-stat .v, .sm-device-name { font-weight: 600; }
+      .btn-primary, .btn-ghost, .ghost-btn, .theme-toggle, button, input, select, textarea { font-family: inherit; }
+      .kpi-value, .dev-traffic, .dev-rates, .dev-meta, .session-traffic, .window-summary, .tb-range, .tb-range b, .sm-traffic-main, .sm-traffic-sub, .dm-stat .v, .sm-stat .v, .dev-state { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+      .lang-toggle { min-width: 44px; justify-content: center; font-weight: 600; }
       @media (max-width: 1120px) {
         .main-grid { height: auto; }
         .main-grid > .card, .main-grid > .col, .main-grid > .col > .card { height: auto; }
@@ -931,75 +961,78 @@
       <div class="brand">
         <div class="logo">RM</div>
         <div>
-          <h1>路由器监控中心</h1>
-          <p class="subtitle">Xiaomi AX3000 · 资源 · 设备 · 流量 · 行为</p>
+          <h1 data-i18n="appTitle">路由器监控中心</h1>
+          <p class="subtitle" data-i18n="subtitle">Xiaomi AX3000 · 资源 · 设备 · 流量 · 行为</p>
         </div>
       </div>
       <div class="pills">
-        <div class="pill" id="pillAgent"><span class="dot"></span><span id="agentText">采集流</span></div>
-        <div class="pill" id="pillCapture"><span class="dot"></span><span id="captureText">抓包流</span></div>
-        <div class="pill on"><span class="dot"></span><span id="metricsText">系统指标</span></div>
+        <div class="pill" id="pillAgent"><span class="dot"></span><span id="agentText" data-i18n="agent">采集流</span></div>
+        <div class="pill" id="pillCapture"><span class="dot"></span><span id="captureText" data-i18n="capture">抓包流</span></div>
+        <div class="pill on"><span class="dot"></span><span id="metricsText" data-i18n="metrics">系统指标</span></div>
         <div class="pill"><span id="clockText">--:--:--</span></div>
-        <button class="theme-toggle" id="themeToggle" type="button" title="切换深色 / 明亮主题">
-          <span id="themeToggleIcon"></span><span id="themeToggleText">明亮</span>
+        <button class="theme-toggle lang-toggle" id="langToggle" type="button" title="Switch language">
+          <span id="langToggleText">EN</span>
+        </button>
+        <button class="theme-toggle" id="themeToggle" type="button" title="切换深色 / 明亮主题" data-i18n-title="themeToggleTitle">
+          <span id="themeToggleIcon"></span><span id="themeToggleText" data-i18n="themeToLight">明亮</span>
         </button>
       </div>
     </header>
     <main>
-      <section class="card timebar" aria-label="全局时间窗口">
+      <section class="card timebar" aria-label="全局时间窗口" data-i18n-aria="globalWindow">
         <div class="tb-left">
-          <span class="tb-title">时间窗口</span>
+          <span class="tb-title" data-i18n="timeWindow">时间窗口</span>
           <div class="seg" id="globalRangeSeg">
-            <button type="button" data-index="0">10 分钟</button>
-            <button type="button" data-index="2" class="active">1 小时</button>
-            <button type="button" data-index="4">6 小时</button>
-            <button type="button" data-index="6">24 小时</button>
+            <button type="button" data-index="0" data-i18n="win10">10 分钟</button>
+            <button type="button" data-index="2" class="active" data-i18n="win1h">1 小时</button>
+            <button type="button" data-index="4" data-i18n="win6h">6 小时</button>
+            <button type="button" data-index="6" data-i18n="win24h">24 小时</button>
           </div>
           <div class="slider-wrap">
-            <input type="range" id="rangeSlider" min="0" max="6" step="1" value="2" aria-label="滑动时间窗口长度" />
-            <span class="slider-label" id="sliderLabel">1 小时</span>
+            <input type="range" id="rangeSlider" min="0" max="6" step="1" value="2" aria-label="滑动时间窗口长度" data-i18n-aria="rangeLabel" />
+            <span class="slider-label" id="sliderLabel" data-i18n="win1h">1 小时</span>
           </div>
         </div>
         <div class="tb-right">
           <span class="tb-range" id="globalRangeText">--</span>
           <div class="date-controls">
-            <input type="date" id="windowDate" title="选择日期按天查看" />
-            <button class="ghost-btn" id="clearDayBtn" type="button" style="display:none">返回滑动</button>
+            <input type="date" id="windowDate" title="选择日期按天查看" data-i18n-title="chooseDate" />
+            <button class="ghost-btn" id="clearDayBtn" type="button" style="display:none" data-i18n="backToRolling">返回滑动</button>
           </div>
         </div>
       </section>
       <section class="kpis">
         <div class="card kpi">
-          <div class="kpi-top"><span class="kpi-label">路由器 CPU</span><span class="kpi-icon cpu" id="kpiIcoCpu"></span></div>
+          <div class="kpi-top"><span class="kpi-label" data-i18n="kpiCpu">路由器 CPU</span><span class="kpi-icon cpu" id="kpiIcoCpu"></span></div>
           <div class="kpi-value" id="kpiCpu">--</div>
           <div class="meter"><i id="cpuMeter" style="width:0%"></i></div>
-          <div class="kpi-sub" id="kpiCpuSub">等待数据…</div>
+          <div class="kpi-sub" id="kpiCpuSub" data-i18n="waitingData">等待数据…</div>
         </div>
         <div class="card kpi">
-          <div class="kpi-top"><span class="kpi-label">内存使用</span><span class="kpi-icon mem" id="kpiIcoMem"></span></div>
+          <div class="kpi-top"><span class="kpi-label" data-i18n="kpiMem">内存使用</span><span class="kpi-icon mem" id="kpiIcoMem"></span></div>
           <div class="kpi-value" id="kpiMem">--</div>
           <div class="meter mem"><i id="memMeter" style="width:0%"></i></div>
-          <div class="kpi-sub" id="kpiMemSub">等待数据…</div>
+          <div class="kpi-sub" id="kpiMemSub" data-i18n="waitingData">等待数据…</div>
         </div>
         <div class="card kpi">
-          <div class="kpi-top"><span class="kpi-label">在线设备</span><span class="kpi-icon dev" id="kpiIcoDev"></span></div>
+          <div class="kpi-top"><span class="kpi-label" data-i18n="kpiOnline">在线设备</span><span class="kpi-icon dev" id="kpiIcoDev"></span></div>
           <div class="kpi-value" id="kpiOnline">--</div>
-          <div class="kpi-sub" id="kpiOnlineSub">等待数据…</div>
+          <div class="kpi-sub" id="kpiOnlineSub" data-i18n="waitingData">等待数据…</div>
         </div>
         <div class="card kpi">
-          <div class="kpi-top"><span class="kpi-label" id="kpiTrafficLabel">今日流量</span><span class="kpi-icon net" id="kpiIcoNet"></span></div>
+          <div class="kpi-top"><span class="kpi-label" id="kpiTrafficLabel" data-i18n="kpiTrafficToday">今日流量</span><span class="kpi-icon net" id="kpiIcoNet"></span></div>
           <div class="kpi-value" id="kpiTraffic">--</div>
-          <div class="kpi-sub" id="kpiTrafficSub">等待数据…</div>
+          <div class="kpi-sub" id="kpiTrafficSub" data-i18n="waitingData">等待数据…</div>
         </div>
       </section>
 
       <section class="charts-row">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">路由器资源
-              <span class="legend"><span><i style="background:var(--blue)"></i>CPU</span><span><i style="background:var(--purple)"></i>内存</span></span>
+            <div class="card-title"><span data-i18n="routerResources">路由器资源</span>
+              <span class="legend"><span><i style="background:var(--blue)"></i><em style="font-style:normal" data-i18n="cpu">CPU</em></span><span><i style="background:var(--purple)"></i><em style="font-style:normal" data-i18n="memory">内存</em></span></span>
             </div>
-            <div class="card-sub">跟随全局时间窗口</div>
+            <div class="card-sub" data-i18n="followWindow">跟随全局时间窗口</div>
           </div>
           <div class="chart-wrap">
             <canvas id="cpuChart"></canvas>
@@ -1008,8 +1041,8 @@
         </div>
         <div class="card">
           <div class="card-head">
-            <div class="card-title">在线设备</div>
-            <div class="card-sub" id="onlineWindowLabel">跟随全局时间窗口</div>
+            <div class="card-title" data-i18n="onlineDevices">在线设备</div>
+            <div class="card-sub" id="onlineWindowLabel" data-i18n="followWindow">跟随全局时间窗口</div>
           </div>
           <div class="chart-wrap">
             <canvas id="onlineChart"></canvas>
@@ -1021,7 +1054,7 @@
       <section class="main-grid">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">设备</div>
+            <div class="card-title" data-i18n="devicesTitle">设备</div>
             <div class="card-sub" id="deviceCount">--</div>
           </div>
           <div class="device-list" id="deviceList"></div>
@@ -1030,9 +1063,9 @@
         <div class="col">
           <div class="card" id="unifiedCard">
             <div class="card-head">
-              <div class="card-title">站点与流量 <span class="card-sub">统一时间窗口 · 流量与站点会话叠加</span></div>
+              <div class="card-title"><span data-i18n="sitesTrafficTitle">站点与流量</span> <span class="card-sub" data-i18n="sitesTrafficSub">统一时间窗口 · 流量与站点会话叠加</span></div>
               <div class="card-head-right">
-                <div class="card-sub" id="unifiedRangeHint">跟随全局时间窗口</div>
+                <div class="card-sub" id="unifiedRangeHint" data-i18n="followWindow">跟随全局时间窗口</div>
               </div>
             </div>
             <div class="filter-bar" id="filterBar" style="display:none"></div>
@@ -1040,8 +1073,8 @@
             <div class="merge-section">
               <div class="session-head-row">
                 <div class="merge-side">
-                  <div class="side-title">流量</div>
-                  <div class="side-legend"><span><i class="dot down-dot"></i>下载</span><span><i class="dot up-dot"></i>上传</span></div>
+                  <div class="side-title" data-i18n="trafficWord">流量</div>
+                  <div class="side-legend"><span><i class="dot down-dot"></i><em style="font-style:normal" data-i18n="downloadLabel">下载</em></span><span><i class="dot up-dot"></i><em style="font-style:normal" data-i18n="uploadLabel">上传</em></span></div>
                 </div>
                 <div class="merge-track">
                   <canvas id="trafficChart"></canvas>
@@ -1056,7 +1089,7 @@
 
       <section class="card errors-card">
         <div class="card-head">
-          <div class="card-title">系统异常</div>
+          <div class="card-title" data-i18n="systemErrors">系统异常</div>
           <div class="card-sub" id="errorCount">--</div>
         </div>
         <div class="errors-list" id="errorsList"></div>
@@ -1068,44 +1101,44 @@
         <div class="dm-head">
           <span class="dm-icon" id="dmIcon"></span>
           <div class="dm-title">
-            <div class="dm-name" id="dmName">设备</div>
+            <div class="dm-name" id="dmName" data-i18n="deviceDialogTitle">设备</div>
             <div class="dm-sub" id="dmSub"></div>
           </div>
           <span class="dm-state" id="dmState"></span>
-          <button class="dm-close" id="dmClose" type="button" title="关闭"></button>
+          <button class="dm-close" id="dmClose" type="button" title="关闭" data-i18n-title="close"></button>
         </div>
         <div class="dm-body">
           <div class="dm-stats" id="dmStats"></div>
           <div class="dm-form">
-            <label>设备名称
-              <input id="dmAlias" maxlength="60" placeholder="例如：客厅电视、我的 MacBook" autocomplete="off" />
+            <label><span data-i18n="fieldAlias">设备名称</span>
+              <input id="dmAlias" maxlength="60" placeholder="例如：客厅电视、我的 MacBook" autocomplete="off" data-i18n-placeholder="phAlias" />
             </label>
-            <label>设备型号
-              <input id="dmModel" maxlength="80" placeholder="例如：MacBook Pro 14 / MatePad Air" autocomplete="off" />
+            <label><span data-i18n="fieldModel">设备型号</span>
+              <input id="dmModel" maxlength="80" placeholder="例如：MacBook Pro 14 / MatePad Air" autocomplete="off" data-i18n-placeholder="phModel" />
             </label>
-            <label>设备类型
+            <label><span data-i18n="fieldType">设备类型</span>
               <div class="type-field">
                 <select id="dmType"></select>
                 <span class="type-preview" id="dmTypePreview"></span>
               </div>
             </label>
-            <label>厂商 / 网络
+            <label><span data-i18n="fieldVendor">厂商 / 网络</span>
               <input id="dmInfo" disabled />
             </label>
-            <label class="full">备注
-              <textarea id="dmNotes" rows="2" maxlength="500" placeholder="例如：书房设备、主要办公机"></textarea>
+            <label class="full"><span data-i18n="fieldNotes">备注</span>
+              <textarea id="dmNotes" rows="2" maxlength="500" placeholder="例如：书房设备、主要办公机" data-i18n-placeholder="phNotes"></textarea>
             </label>
           </div>
           <div class="dm-sites">
-            <div class="dm-sites-title">当前窗口主要站点</div>
+            <div class="dm-sites-title" data-i18n="windowTopSites">当前窗口主要站点</div>
             <div class="dm-site-list" id="dmSites"></div>
           </div>
         </div>
         <div class="dm-foot">
-          <button class="ghost-btn" id="dmFilter" type="button">在行为记录中筛选</button>
+          <button class="ghost-btn" id="dmFilter" type="button" data-i18n="filterInActivity">在行为记录中筛选</button>
           <div class="dm-actions">
-            <button class="btn-ghost" id="dmCancel" type="button">取消</button>
-            <button class="btn-primary" id="dmSave" type="button">保存修改</button>
+            <button class="btn-ghost" id="dmCancel" type="button" data-i18n="cancel">取消</button>
+            <button class="btn-primary" id="dmSave" type="button" data-i18n="saveChanges">保存修改</button>
           </div>
         </div>
       </div>
@@ -1117,10 +1150,10 @@
         <div class="sm-head">
           <span class="sm-dot" id="smDot"></span>
           <div class="sm-title">
-            <div class="sm-name" id="smName">站点</div>
-            <div class="sm-sub" id="smSub">加载中…</div>
+            <div class="sm-name" id="smName" data-i18n="siteDialogTitle">站点</div>
+            <div class="sm-sub" id="smSub" data-i18n="loading">加载中…</div>
           </div>
-          <button class="dm-close" id="smClose" type="button" title="关闭"></button>
+          <button class="dm-close" id="smClose" type="button" title="关闭" data-i18n-title="close"></button>
         </div>
         <div class="sm-body">
           <div class="sm-stats" id="smStats"></div>
@@ -1129,12 +1162,380 @@
         <div class="sm-foot">
           <span class="sm-note" id="smNote"></span>
           <div class="dm-actions">
-            <button class="btn-primary" id="smOk" type="button">关闭</button>
+            <button class="btn-primary" id="smOk" type="button" data-i18n="close">关闭</button>
           </div>
         </div>
       </div>
     </dialog>
     <script>
+      const I18N = {
+        zh: {
+          "pageTitle": "路由器监控中心",
+          "appTitle": "路由器监控中心",
+          "subtitle": "Xiaomi AX3000 · 资源 · 设备 · 流量 · 行为",
+          "agent": "采集流",
+          "capture": "抓包流",
+          "metrics": "系统指标",
+          "agentOk": "采集流正常",
+          "agentOff": "采集流断开",
+          "captureOk": "抓包流正常",
+          "captureOff": "抓包流断开",
+          "metricsOk": "系统指标正常",
+          "metricsMissing": "系统指标缺失",
+          "themeToggleTitle": "切换深色 / 明亮主题",
+          "themeToLight": "明亮",
+          "themeToDark": "深色",
+          "langToggleTitle": "切换语言",
+          "globalWindow": "全局时间窗口",
+          "timeWindow": "时间窗口",
+          "rangeLabel": "滑动时间窗口长度",
+          "win10": "10 分钟",
+          "win30": "30 分钟",
+          "win1h": "1 小时",
+          "win3h": "3 小时",
+          "win6h": "6 小时",
+          "win12h": "12 小时",
+          "win24h": "24 小时",
+          "chooseDate": "选择日期按天查看",
+          "backToRolling": "返回滑动",
+          "waitingData": "等待数据…",
+          "waitingReport": "等待路由器上报…",
+          "kpiCpu": "路由器 CPU",
+          "kpiMem": "内存使用",
+          "kpiOnline": "在线设备",
+          "kpiTrafficToday": "今日流量",
+          "kpiTrafficDate": "{date} 流量",
+          "routerResources": "路由器资源",
+          "cpu": "CPU",
+          "memory": "内存",
+          "followWindow": "跟随全局时间窗口",
+          "onlineDevices": "在线设备",
+          "devicesTitle": "设备",
+          "sitesTrafficTitle": "站点与流量",
+          "sitesTrafficSub": "统一时间窗口 · 流量与站点会话叠加",
+          "trafficWord": "流量",
+          "downloadLabel": "下载",
+          "uploadLabel": "上传",
+          "systemErrors": "系统异常",
+          "deviceDialogTitle": "设备",
+          "siteDialogTitle": "站点",
+          "close": "关闭",
+          "cancel": "取消",
+          "saveChanges": "保存修改",
+          "filterInActivity": "在行为记录中筛选",
+          "fieldAlias": "设备名称",
+          "fieldModel": "设备型号",
+          "fieldType": "设备类型",
+          "fieldVendor": "厂商 / 网络",
+          "fieldNotes": "备注",
+          "phAlias": "例如：客厅电视、我的 MacBook",
+          "phModel": "例如：MacBook Pro 14 / MatePad Air",
+          "phNotes": "例如：书房设备、主要办公机",
+          "windowTopSites": "当前窗口主要站点",
+          "loading": "加载中…",
+          "loadFailed": "加载失败",
+          "saveFailed": "保存失败",
+          "byDay": "按天",
+          "now": "现在",
+          "online": "在线",
+          "offline": "离线",
+          "unknownDevice": "未知设备",
+          "unknownVendor": "未知厂商",
+          "unknownNetwork": "未知网络",
+          "waitingDevices": "等待设备发现…",
+          "deviceDetailTitle": "设备详情",
+          "waitingSiteSessions": "该时间窗口内暂无站点会话",
+          "waitingTraffic": "该时间窗口暂无流量数据",
+          "accumulating": "正在积累数据…",
+          "collectingOnline": "正在收集在线设备历史…",
+          "ongoing": "正在访问",
+          "durationSec": "{n} 秒",
+          "durationMin": "{m} 分 {s} 秒",
+          "durationHour": "{h} 小时 {m} 分",
+          "lastMinutes": "最近 {n} 分钟",
+          "lastHours": "最近 {n} 小时",
+          "lastHour": "最近 1 小时",
+          "last24": "最近 24 小时",
+          "windowSummary": "窗口",
+          "siteSessions": "站点会话",
+          "devicesWindowRank": "窗口内 {n} 台 · {online} 在线 · 按{range}流量排名",
+          "windowOnlineDetail": " · 窗口在线 {m} 分钟 · {v} 条访问",
+          "currentDevice": "当前设备：{name}",
+          "estimatedTrafficLabel": "估算流量 {value}",
+          "segmentsHits": "{n} 段访问 · {h} 次",
+          "clickForDevices": "点击查看设备明细",
+          "estTraffic": "估算流量",
+          "siteTooltip": "{service}{category} · {device} · {start} → {end} · 持续 {dur} · {hits} 次",
+          "siteLabelTooltip": "{service} · 估算流量 {traffic} · {segments} · {hits} · {click}",
+          "visitedDevices": "访问设备",
+          "visitPeriods": "访问时段",
+          "totalVisits": "累计访问",
+          "estimatedPeriodTraffic": "时段估算流量",
+          "siteDevices": "{n} 台",
+          "sitePeriods": "{n} 段",
+          "siteHits": "{n} 次",
+          "noDeviceVisited": "该时间窗口内没有设备访问此站点",
+          "loadingSiteDetails": "正在加载站点访问明细…",
+          "siteTrafficNote": "站点流量根据设备访问该站点的时段估算，可能包含该时段内设备的其他并发流量，并非单站点精确流量。",
+          "siteDeviceMeta": "访问 {segments} 段 · {hits} 次 · {times}",
+          "estApprox": "时段 ≈",
+          "windowTotal": "窗口总流量",
+          "siteSegTitle": "{start} → {end} · 持续 {dur} · {hits} 次",
+          "extraSegments": " +{n} 段",
+          "currentRate": "当前速率",
+          "currentWindowTraffic": "当前窗口流量",
+          "totalTraffic": "累计流量",
+          "windowActivity": "窗口内活跃",
+          "windowMinutesVisits": "{m} 分钟",
+          "windowVisitsCount": "{v} 条访问",
+          "noSiteVisits": "当前窗口暂无站点访问",
+          "errorsCount": "{e} 错误 · {w} 警告",
+          "noIssues": "暂无异常",
+          "routerHealthy": "路由器运行正常，暂无系统异常",
+          "errorTimes": " · 出现 {n} 次",
+          "onlinePeak": "共 {n} 台设备 · 窗口峰值 {p} 台",
+          "usedOfTotal": "已用 {used} / 共 {total}",
+          "coresLoad": "{cores} 核 · 负载 {l1} / {l2} / {l3}",
+          "downloadBytes": "下载 {v}",
+          "uploadBytes": "上传 {v}",
+          "onlineTip": "在线 {n} 台",
+          "deviceTooltip": "设备",
+          "followsWindow": "跟随窗口 · {range}",
+          "wifi": "Wi-Fi",
+          "wired": "有线",
+          "iot": "IoT",
+          "typeAuto": "自动识别",
+          "typePhone": "手机",
+          "typeTablet": "平板",
+          "typeLaptop": "笔记本",
+          "typeDesktop": "台式机 / 电脑",
+          "typeTv": "电视",
+          "typeSpeaker": "音箱",
+          "typeWatch": "手表 / 手环",
+          "typeCamera": "摄像头",
+          "typeGame": "游戏机",
+          "typeIot": "智能家居",
+          "typePrinter": "打印机",
+          "typeRouter": "路由器",
+          "typeUnknown": "未知设备",
+          "siteSegmentsEmpty": "该时间窗口内暂无站点会话",
+          "windowSuffix": "最近 {n} 分钟",
+        },
+        en: {
+          "pageTitle": "Router Monitor",
+          "appTitle": "Router Monitor",
+          "subtitle": "Xiaomi AX3000 · Resources · Devices · Traffic · Behavior",
+          "agent": "Telemetry",
+          "capture": "Capture",
+          "metrics": "Metrics",
+          "agentOk": "Telemetry online",
+          "agentOff": "Telemetry offline",
+          "captureOk": "Capture online",
+          "captureOff": "Capture offline",
+          "metricsOk": "Metrics online",
+          "metricsMissing": "Metrics missing",
+          "themeToggleTitle": "Toggle dark / light theme",
+          "themeToLight": "Light",
+          "themeToDark": "Dark",
+          "langToggleTitle": "Switch language",
+          "globalWindow": "Global time window",
+          "timeWindow": "Time window",
+          "rangeLabel": "Sliding window length",
+          "win10": "10 min",
+          "win30": "30 min",
+          "win1h": "1 hour",
+          "win3h": "3 hours",
+          "win6h": "6 hours",
+          "win12h": "12 hours",
+          "win24h": "24 hours",
+          "chooseDate": "Pick a date to view a calendar day",
+          "backToRolling": "Back to sliding",
+          "waitingData": "Waiting for data…",
+          "waitingReport": "Waiting for router telemetry…",
+          "kpiCpu": "Router CPU",
+          "kpiMem": "Memory usage",
+          "kpiOnline": "Online devices",
+          "kpiTrafficToday": "Today's traffic",
+          "kpiTrafficDate": "{date} traffic",
+          "routerResources": "Router resources",
+          "cpu": "CPU",
+          "memory": "Memory",
+          "followWindow": "Follows global time window",
+          "onlineDevices": "Online devices",
+          "devicesTitle": "Devices",
+          "sitesTrafficTitle": "Sites & Traffic",
+          "sitesTrafficSub": "Unified time window · traffic and site sessions",
+          "trafficWord": "Traffic",
+          "downloadLabel": "Download",
+          "uploadLabel": "Upload",
+          "systemErrors": "System errors",
+          "deviceDialogTitle": "Device",
+          "siteDialogTitle": "Site",
+          "close": "Close",
+          "cancel": "Cancel",
+          "saveChanges": "Save changes",
+          "filterInActivity": "Filter in activity",
+          "fieldAlias": "Device name",
+          "fieldModel": "Model",
+          "fieldType": "Device type",
+          "fieldVendor": "Vendor / Network",
+          "fieldNotes": "Notes",
+          "phAlias": "e.g. Living room TV, My MacBook",
+          "phModel": "e.g. MacBook Pro 14 / MatePad Air",
+          "phNotes": "e.g. Study room device, main workstation",
+          "windowTopSites": "Top sites in current window",
+          "loading": "Loading…",
+          "loadFailed": "Failed to load",
+          "saveFailed": "Failed to save",
+          "byDay": "By day",
+          "now": "now",
+          "online": "Online",
+          "offline": "Offline",
+          "unknownDevice": "Unknown device",
+          "unknownVendor": "Unknown vendor",
+          "unknownNetwork": "Unknown network",
+          "waitingDevices": "Waiting for devices…",
+          "deviceDetailTitle": "Device details",
+          "waitingSiteSessions": "No site sessions in this time window",
+          "waitingTraffic": "No traffic data in this time window",
+          "accumulating": "Collecting data…",
+          "collectingOnline": "Collecting online device history…",
+          "ongoing": "Active now",
+          "durationSec": "{n}s",
+          "durationMin": "{m}m {s}s",
+          "durationHour": "{h}h {m}m",
+          "lastMinutes": "Last {n} min",
+          "lastHours": "Last {n} hours",
+          "lastHour": "Last 1 hour",
+          "last24": "Last 24 hours",
+          "windowSummary": "Window",
+          "siteSessions": "Site sessions",
+          "devicesWindowRank": "{n} in window · {online} online · ranked by traffic ({range})",
+          "windowOnlineDetail": " · online {m} min in window · {v} visits",
+          "currentDevice": "Current device: {name}",
+          "estimatedTrafficLabel": "Est. traffic {value}",
+          "segmentsHits": "{n} sessions · {h} hits",
+          "clickForDevices": "Click for device details",
+          "estTraffic": "Est. traffic",
+          "siteTooltip": "{service}{category} · {device} · {start} → {end} · {dur} · {hits} hits",
+          "siteLabelTooltip": "{service} · est. traffic {traffic} · {segments} · {hits} · {click}",
+          "visitedDevices": "Devices",
+          "visitPeriods": "Visit periods",
+          "totalVisits": "Total hits",
+          "estimatedPeriodTraffic": "Est. period traffic",
+          "siteDevices": "{n}",
+          "sitePeriods": "{n}",
+          "siteHits": "{n}",
+          "noDeviceVisited": "No devices visited this site in this time window",
+          "loadingSiteDetails": "Loading site visit details…",
+          "siteTrafficNote": "Site traffic is estimated from the device's total traffic during its visit intervals and may include other concurrent traffic; it is not exact per-site byte accounting.",
+          "siteDeviceMeta": "{segments} sessions · {hits} hits · {times}",
+          "estApprox": "Est. ≈",
+          "windowTotal": "Window total",
+          "siteSegTitle": "{start} → {end} · {dur} · {hits} hits",
+          "extraSegments": " +{n} sessions",
+          "currentRate": "Current rate",
+          "currentWindowTraffic": "Window traffic",
+          "totalTraffic": "Total traffic",
+          "windowActivity": "Window activity",
+          "windowMinutesVisits": "{m} min",
+          "windowVisitsCount": "{v} visits",
+          "noSiteVisits": "No site visits in this window",
+          "errorsCount": "{e} errors · {w} warnings",
+          "noIssues": "No issues",
+          "routerHealthy": "Router is healthy; no system errors",
+          "errorTimes": " · occurred {n} times",
+          "onlinePeak": "{n} devices · window peak {p}",
+          "usedOfTotal": "Used {used} / {total}",
+          "coresLoad": "{cores} cores · load {l1} / {l2} / {l3}",
+          "downloadBytes": "Download {v}",
+          "uploadBytes": "Upload {v}",
+          "onlineTip": "Online {n}",
+          "deviceTooltip": "Device",
+          "followsWindow": "Follows window · {range}",
+          "wifi": "Wi-Fi",
+          "wired": "Wired",
+          "iot": "IoT",
+          "typeAuto": "Auto detect",
+          "typePhone": "Phone",
+          "typeTablet": "Tablet",
+          "typeLaptop": "Laptop",
+          "typeDesktop": "Desktop / PC",
+          "typeTv": "TV",
+          "typeSpeaker": "Speaker",
+          "typeWatch": "Watch / Band",
+          "typeCamera": "Camera",
+          "typeGame": "Game console",
+          "typeIot": "Smart home",
+          "typePrinter": "Printer",
+          "typeRouter": "Router",
+          "typeUnknown": "Unknown device",
+          "siteSegmentsEmpty": "No site sessions in this window",
+          "windowSuffix": "Last {n} min",
+        },
+      };
+
+      const SERVICE_EN = {"微信": "WeChat", "QQ": "QQ", "微博": "Weibo", "新浪": "Sina", "知乎": "Zhihu", "豆瓣": "Douban", "小红书": "Xiaohongshu", "今日头条": "Toutiao", "抖音": "Douyin", "快手": "Kuaishou", "哔哩哔哩": "Bilibili", "腾讯视频": "Tencent Video", "优酷": "Youku", "爱奇艺": "iQiyi", "YouTube": "YouTube", "Netflix": "Netflix", "西瓜视频": "Xigua Video", "斗鱼": "Douyu", "虎牙": "Huya", "QQ音乐": "QQ Music", "网易云音乐": "NetEase Cloud Music", "酷狗音乐": "Kugou Music", "酷我音乐": "Kuwo Music", "腾讯音乐": "Tencent Music", "Spotify": "Spotify", "Steam": "Steam", "PlayStation": "PlayStation", "Nintendo": "Nintendo", "Epic Games": "Epic Games", "米哈游": "miHoYo", "Xbox": "Xbox", "淘宝": "Taobao", "天猫": "Tmall", "京东": "JD.com", "拼多多": "Pinduoduo", "阿里巴巴": "Alibaba", "支付宝": "Alipay", "微信支付": "WeChat Pay", "阿里云": "Alibaba Cloud", "腾讯云": "Tencent Cloud", "华为云": "Huawei Cloud", "火山引擎": "Volcano Engine", "金山云": "Kingsoft Cloud", "亚马逊 AWS": "Amazon AWS", "Cloudflare": "Cloudflare", "Akamai": "Akamai", "Fastly": "Fastly", "豆包": "Doubao", "DeepSeek": "DeepSeek", "OpenAI": "OpenAI", "飞书": "Feishu", "钉钉": "DingTalk", "WorkBuddy": "WorkBuddy", "CodeBuddy": "CodeBuddy", "GitHub": "GitHub", "npm": "npm", "PyPI": "PyPI", "Docker": "Docker", "Vercel": "Vercel", "Stack Overflow": "Stack Overflow", "百度": "Baidu", "高德地图": "Amap", "滴滴": "Didi", "携程": "Trip.com", "12306": "12306", "美团": "Meituan", "饿了么": "Ele.me", "中国联通": "China Unicom", "中国移动": "China Mobile", "中国电信": "China Telecom", "小米": "Xiaomi", "华为": "Huawei", "荣耀": "Honor", "苹果": "Apple", "三星": "Samsung", "索尼": "Sony", "OPPO": "OPPO", "vivo": "vivo", "腾讯": "Tencent", "字节跳动": "ByteDance", "微软": "Microsoft", "谷歌": "Google", "美的": "Midea", "海尔": "Haier", "格力": "Gree", "海信": "Hisense", "TCL": "TCL", "涂鸦智能": "Tuya", "萤石": "EZVIZ", "海康威视": "Hikvision", "大华": "Dahua", "百度网盘": "Baidu Netdisk", "Dropbox": "Dropbox", "墨迹天气": "Moji Weather", "NTP 对时": "NTP Time Sync", "360": "360", "360搜索": "360 Search", "搜狗": "Sogou", "WPS": "WPS", "Telegram": "Telegram", "Discord": "Discord", "Slack": "Slack", "Meta": "Meta", "X": "X", "LinkedIn": "LinkedIn", "TikTok": "TikTok", "Zoom": "Zoom", "Notion": "Notion", "Figma": "Figma", "维基百科": "Wikipedia", "随机 MAC": "Random MAC", "未知": "Unknown", "未知目标": "Unknown", "其他": "Other"};
+      const CATEGORY_EN = {"社交": "Social", "社区": "Community", "新闻资讯": "News", "视频": "Video", "音乐": "Music", "游戏": "Gaming", "电商": "Shopping", "支付金融": "Finance", "云服务": "Cloud", "AI": "AI", "办公协作": "Productivity", "开发": "Development", "科技数码": "Tech", "智能家居": "Smart Home", "运营商": "Carrier", "本地生活": "Local", "出行": "Travel", "搜索": "Search", "工具": "Tools", "系统服务": "System", "教育": "Education", "邮箱": "Email", "其他": "Other"};
+      let LANG = document.documentElement.dataset.lang === "en" ? "en" : "zh";
+
+      function t(key, vars) {
+        const table = I18N[LANG] || I18N.zh;
+        let text = table[key];
+        if (text === undefined) text = I18N.zh[key];
+        if (text === undefined) text = key;
+        if (vars) {
+          for (const k of Object.keys(vars)) {
+            text = text.split("{" + k + "}").join(String(vars[k]));
+          }
+        }
+        return text;
+      }
+
+      function localizeService(name) {
+        if (!name) return name;
+        return LANG === "en" ? (SERVICE_EN[name] || name) : name;
+      }
+
+      function localizeCategory(name) {
+        if (!name) return name;
+        return LANG === "en" ? (CATEGORY_EN[name] || name) : name;
+      }
+
+      function localizeVendor(vendor) {
+        if (!vendor) return vendor;
+        if (vendor === "随机 MAC") return LANG === "en" ? "Random MAC" : vendor;
+        return vendor;
+      }
+
+      function localizeDeviceDisplay(name) {
+        if (!name) return name;
+        if (LANG === "en" && (name === "未知" || name === "未知设备")) return t("unknownDevice");
+        return name;
+      }
+
+      function applyI18n() {
+        document.documentElement.lang = LANG === "en" ? "en" : "zh-CN";
+        document.title = t("pageTitle");
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          el.textContent = t(el.dataset.i18n);
+        });
+        document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+          el.placeholder = t(el.dataset.i18nPlaceholder);
+        });
+        document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+          el.title = t(el.dataset.i18nTitle);
+        });
+        document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+          el.setAttribute("aria-label", t(el.dataset.i18nAria));
+        });
+        document.getElementById("langToggleText").textContent = LANG === "en" ? "中文" : "EN";
+        document.getElementById("langToggle").title = t("langToggleTitle");
+        updateRangeControls();
+        updateThemeToggle();
+        initDeviceTypeOptions();
+      }
+
       const CHART_PALETTE = {
         dark: {
           grid: "rgba(34, 48, 85, 0.55)", axis: "#64729a", pointer: "rgba(147, 197, 253, 0.55)", dotBorder: "#0b1020",
@@ -1165,13 +1566,13 @@
       }
 
       const WINDOW_STEPS = [
-        { sec: 600, label: "10 分钟" },
-        { sec: 1800, label: "30 分钟" },
-        { sec: 3600, label: "1 小时" },
-        { sec: 10800, label: "3 小时" },
-        { sec: 21600, label: "6 小时" },
-        { sec: 43200, label: "12 小时" },
-        { sec: 86400, label: "24 小时" },
+        { sec: 600, key: "win10" },
+        { sec: 1800, key: "win30" },
+        { sec: 3600, key: "win1h" },
+        { sec: 10800, key: "win3h" },
+        { sec: 21600, key: "win6h" },
+        { sec: 43200, key: "win12h" },
+        { sec: 86400, key: "win24h" },
       ];
 
       const state = {
@@ -1238,9 +1639,9 @@
       }
 
       function linkLabel(link) {
-        if (link === "wifi") return "Wi-Fi";
-        if (link === "wired") return "有线";
-        if (link === "miot") return "IoT";
+        if (link === "wifi") return t("wifi");
+        if (link === "wired") return t("wired");
+        if (link === "miot") return t("iot");
         return "";
       }
 
@@ -1306,8 +1707,8 @@
 
       function deviceName(mac, ip) {
         const d = state.deviceMap.get(mac) || (ip && state.ipMap.get(ip));
-        if (!d) return ip || mac || "未知设备";
-        return d.display || d.alias || d.hostname || d.ip || d.mac;
+        if (!d) return ip || mac || t("unknownDevice");
+        return localizeDeviceDisplay(d.display || d.alias || d.hostname || d.ip || d.mac);
       }
 
       function deviceIconClass(mac, ip) {
@@ -1324,10 +1725,16 @@
         "教育": "cat-work", "邮箱": "cat-work",
       };
 
+      function categorySuffix(category) {
+        if (!category) return "";
+        const c = localizeCategory(category);
+        return LANG === "en" ? ` (${c})` : `（${c}）`;
+      }
+
       function categoryChip(category, extraClass) {
         if (!category) return "";
         const cls = CATEGORY_CLASS[category] || "";
-        return `<span class="cat-chip ${cls} ${extraClass || ""}">${escapeHtml(category)}</span>`;
+        return `<span class="cat-chip ${cls} ${extraClass || ""}">${escapeHtml(localizeCategory(category))}</span>`;
       }
 
       function setupCanvas(canvas) {
@@ -1399,7 +1806,7 @@
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.font = '12px ui-sans-serif, system-ui, "PingFang SC", sans-serif';
-          ctx.fillText(opts.emptyText || "正在积累数据…", w / 2, h / 2);
+          ctx.fillText(opts.emptyText || t("accumulating"), w / 2, h / 2);
           state.drawing[opts.key] = null;
           return;
         }
@@ -1533,7 +1940,7 @@
           tipFmt: (v) => `${v.toFixed(1)}%`,
           series: [
             { key: "cpu", name: "CPU", color: C.cpu, values: metricsPoints, fill: C.cpuFill },
-            { key: "mem", name: "内存", color: C.mem, values: metricsPoints, fill: C.memFill },
+            { key: "mem", name: t("memory"), color: C.mem, values: metricsPoints, fill: C.memFill },
           ],
         });
         const onlinePoints = d.online.points || [];
@@ -1546,10 +1953,10 @@
           yMax: yMaxOnline,
           yTicks: [0, yMaxOnline / 2, yMaxOnline],
           yLabels: (t) => String(Math.round(t)),
-          tipFmt: (v) => `在线 ${Math.round(v)} 台`,
-          emptyText: "正在收集在线设备历史…",
+          tipFmt: (v) => t("onlineTip", { n: Math.round(v) }),
+          emptyText: t("collectingOnline"),
           series: [
-            { key: "count", name: "在线设备", color: C.online, values: onlinePoints, fill: C.onlineFill },
+            { key: "count", name: t("onlineDevices"), color: C.online, values: onlinePoints, fill: C.onlineFill },
           ],
         });
         const tseries = d.traffic_series || { points: [], from: d.activity.from, to: d.activity.to };
@@ -1568,10 +1975,10 @@
           yLabels: (t) => fmtBytes(t),
           labelFmt: (ts) => fmtClock(ts),
           tipFmt: (v) => fmtBytes(v),
-          emptyText: "该时间窗口暂无流量数据",
+          emptyText: t("waitingTraffic"),
           series: [
-            { key: "down", name: "下载", color: C.trafficDown, values: tpoints, fill: C.trafficDownFill },
-            { key: "up", name: "上传", color: C.trafficUp, values: tpoints, fill: C.trafficUpFill },
+            { key: "down", name: t("downloadLabel"), color: C.trafficDown, values: tpoints, fill: C.trafficDownFill },
+            { key: "up", name: t("uploadLabel"), color: C.trafficUp, values: tpoints, fill: C.trafficUpFill },
           ],
         });
       }
@@ -1582,11 +1989,11 @@
         const metricsOk = d.router != null;
         document.getElementById("pillAgent").className = `pill ${agentOk ? "on" : "off"}`;
         document.getElementById("pillCapture").className = `pill ${capOk ? "on" : "off"}`;
-        document.getElementById("agentText").textContent = agentOk ? "采集流正常" : "采集流断开";
-        document.getElementById("captureText").textContent = capOk ? "抓包流正常" : "抓包流断开";
+        document.getElementById("agentText").textContent = t(agentOk ? "agentOk" : "agentOff");
+        document.getElementById("captureText").textContent = t(capOk ? "captureOk" : "captureOff");
         const metricsPill = document.getElementById("metricsText").parentElement;
         metricsPill.className = `pill ${metricsOk ? "on" : "off"}`;
-        document.getElementById("metricsText").textContent = metricsOk ? "系统指标正常" : "系统指标缺失";
+        document.getElementById("metricsText").textContent = t(metricsOk ? "metricsOk" : "metricsMissing");
         document.getElementById("clockText").textContent = fmtTime(d.now);
       }
 
@@ -1595,43 +2002,58 @@
         if (r) {
           document.getElementById("kpiCpu").textContent = `${(r.cpu || 0).toFixed(1)}%`;
           document.getElementById("cpuMeter").style.width = `${Math.min(100, r.cpu || 0)}%`;
-          document.getElementById("kpiCpuSub").textContent = `${r.cores || 2} 核 · 负载 ${(r.load1 || 0).toFixed(2)} / ${(r.load5 || 0).toFixed(2)} / ${(r.load15 || 0).toFixed(2)}`;
+          document.getElementById("kpiCpuSub").textContent = t("coresLoad", {
+            cores: r.cores || 2,
+            l1: (r.load1 || 0).toFixed(2),
+            l2: (r.load5 || 0).toFixed(2),
+            l3: (r.load15 || 0).toFixed(2),
+          });
           document.getElementById("kpiMem").textContent = `${(r.mem_pct || 0).toFixed(1)}%`;
           document.getElementById("memMeter").style.width = `${Math.min(100, r.mem_pct || 0)}%`;
-          document.getElementById("kpiMemSub").textContent = `已用 ${fmtBytes((r.mem_used_kb || 0) * 1024)} / 共 ${fmtBytes((r.mem_total_kb || 0) * 1024)}`;
+          document.getElementById("kpiMemSub").textContent = t("usedOfTotal", {
+            used: fmtBytes((r.mem_used_kb || 0) * 1024),
+            total: fmtBytes((r.mem_total_kb || 0) * 1024),
+          });
         } else {
           document.getElementById("kpiCpu").textContent = "--";
           document.getElementById("kpiMem").textContent = "--";
-          document.getElementById("kpiCpuSub").textContent = "等待路由器上报…";
-          document.getElementById("kpiMemSub").textContent = "等待路由器上报…";
+          document.getElementById("kpiCpuSub").textContent = t("waitingReport");
+          document.getElementById("kpiMemSub").textContent = t("waitingReport");
         }
         document.getElementById("kpiOnline").textContent = String(d.online.current ?? 0);
-        document.getElementById("kpiOnlineSub").textContent = `共 ${d.devices.length} 台设备 · 窗口峰值 ${d.online.peak ?? d.online.current ?? 0} 台`;
+        document.getElementById("kpiOnlineSub").textContent = t("onlinePeak", {
+          n: d.devices.length,
+          p: d.online.peak ?? d.online.current ?? 0,
+        });
         const day = d.traffic_day;
         const total = (day.total_up || 0) + (day.total_down || 0);
-        document.getElementById("kpiTrafficLabel").textContent = day.date === todayStr() ? "今日流量" : `${day.date.slice(5)} 流量`;
+        document.getElementById("kpiTrafficLabel").textContent = day.date === todayStr()
+          ? t("kpiTrafficToday")
+          : t("kpiTrafficDate", { date: day.date.slice(5) });
         document.getElementById("kpiTraffic").textContent = fmtBytes(total);
-        document.getElementById("kpiTrafficSub").innerHTML = `<span class="down">下载 ${fmtBytes(day.total_down)}</span> · <span class="up">上传 ${fmtBytes(day.total_up)}</span>`;
+        document.getElementById("kpiTrafficSub").innerHTML = `<span class="down">${escapeHtml(t("downloadBytes", { v: fmtBytes(day.total_down) }))}</span> · <span class="up">${escapeHtml(t("uploadBytes", { v: fmtBytes(day.total_up) }))}</span>`;
       }
 
       function windowSortLabel(a) {
-        if (a.mode === "day") return "按天";
+        if (a.mode === "day") return t("byDay");
         return windowLabel(a.window);
       }
 
       function fmtRangeText(a, now) {
-        const endLabel = a.to >= now - 2 ? "现在" : fmtSmartTime(a.to, now);
+        const endLabel = a.to >= now - 2 ? t("now") : fmtSmartTime(a.to, now);
         return `${fmtSmartTime(a.from, now)} – ${endLabel}`;
       }
 
       function updateRangeControls() {
         const dayMode = state.activityMode === "day";
         document.querySelectorAll("#globalRangeSeg button").forEach((b) => {
-          b.classList.toggle("active", !dayMode && Number(b.dataset.index) === state.rangeIndex);
+          const idx = Number(b.dataset.index);
+          b.classList.toggle("active", !dayMode && idx === state.rangeIndex);
+          b.textContent = t(WINDOW_STEPS[idx].key);
         });
         const slider = document.getElementById("rangeSlider");
         slider.value = String(state.rangeIndex);
-        document.getElementById("sliderLabel").textContent = dayMode ? "按天" : WINDOW_STEPS[state.rangeIndex].label;
+        document.getElementById("sliderLabel").textContent = dayMode ? t("byDay") : t(WINDOW_STEPS[state.rangeIndex].key);
         const dateInput = document.getElementById("windowDate");
         dateInput.classList.toggle("active", dayMode);
         document.getElementById("clearDayBtn").style.display = dayMode ? "" : "none";
@@ -1655,7 +2077,7 @@
               <span class="total"></span>
               <span class="split"><span class="down"></span> <span class="up"></span></span>
             </div>
-            <button class="dev-detail-btn" type="button" title="设备详情" aria-label="设备详情">${iconSvg("chevron")}</button>
+            <button class="dev-detail-btn" type="button" title="${escapeHtml(t("deviceDetailTitle"))}" aria-label="${escapeHtml(t("deviceDetailTitle"))}">${iconSvg("chevron")}</button>
           </div>
         `;
         const refs = {
@@ -1696,10 +2118,10 @@
           refs.iconWrap.className = `dev-icon type-${type}`;
           refs.iconWrap.innerHTML = iconSvg(type);
         }
-        refs.name.textContent = dev.display || dev.ip || dev.mac;
-        refs.state.textContent = dev.online ? "在线" : "离线";
+        refs.name.textContent = localizeDeviceDisplay(dev.display || dev.ip || dev.mac);
+        refs.state.textContent = t(dev.online ? "online" : "offline");
         refs.state.className = `dev-state${dev.online ? " on" : " off"}`;
-        const meta = [dev.vendor, dev.model, dev.ip, linkLabel(dev.link)].filter(Boolean).join(" · ");
+        const meta = [localizeVendor(dev.vendor), dev.model, dev.ip, linkLabel(dev.link)].filter(Boolean).join(" · ");
         refs.meta.textContent = meta ? ` · ${meta}` : "";
         const down = dev.window_down || 0;
         const up = dev.window_up || 0;
@@ -1712,9 +2134,13 @@
         const el = document.getElementById("deviceList");
         const onlineCount = d.devices.filter((x) => x.online).length;
         const a = d.activity || { mode: "rolling", window: 3600 };
-        document.getElementById("deviceCount").textContent = `窗口内 ${d.devices.length} 台 · ${onlineCount} 在线 · 按${windowSortLabel(a)}流量排名`;
+        document.getElementById("deviceCount").textContent = t("devicesWindowRank", {
+          n: d.devices.length,
+          online: onlineCount,
+          range: windowSortLabel(a),
+        });
         if (!d.devices.length) {
-          el.innerHTML = '<div class="empty">等待设备发现…</div>';
+          el.innerHTML = `<div class="empty">${escapeHtml(t("waitingDevices"))}</div>`;
           return;
         }
         const sorted = [...d.devices].sort((x, y) => {
@@ -1768,29 +2194,33 @@
 
       function windowLabel(windowSec) {
         const exact = WINDOW_STEPS.find((x) => x.sec === Number(windowSec));
-        if (exact) return `最近 ${exact.label}`;
+        if (exact) {
+          if (exact.sec === 3600) return t("lastHour");
+          if (exact.sec === 86400) return t("last24");
+          if (exact.sec < 3600) return t("lastMinutes", { n: exact.sec / 60 });
+          return t("lastHours", { n: exact.sec / 3600 });
+        }
         const sec = Math.max(60, Number(windowSec) || 3600);
-        if (sec < 3600) return `最近 ${Math.round(sec / 60)} 分钟`;
-        if (sec < 86400) return `最近 ${(sec / 3600).toFixed(sec % 3600 === 0 ? 0 : 1)} 小时`;
-        return "最近 24 小时";
+        if (sec < 3600) return t("lastMinutes", { n: Math.round(sec / 60) });
+        if (sec < 86400) return t("lastHours", { n: (sec / 3600).toFixed(sec % 3600 === 0 ? 0 : 1) });
+        return t("last24");
       }
 
       function renderWindowSummary(d) {
         const a = d.activity;
         const ts = d.traffic_series || { total_up: 0, total_down: 0 };
         let rangeName = windowLabel(a.window);
-        if (a.mode === "day") rangeName = `按天 · ${state.dayDate || todayStr()}`;
-        const endLabel = a.to >= d.now - 2 ? "现在" : fmtSmartTime(a.to, d.now);
+        if (a.mode === "day") rangeName = `${t("byDay")} · ${state.dayDate || todayStr()}`;
         document.getElementById("windowSummary").innerHTML = `
-          <span>窗口 <b>${escapeHtml(rangeName)}</b></span>
+          <span>${escapeHtml(t("windowSummary"))} <b>${escapeHtml(rangeName)}</b></span>
           <span class="sep">·</span>
           <span>${fmtRangeText(a, d.now)}</span>
           <span class="sep">·</span>
-          <span>下载 <b class="down">${fmtBytes(ts.total_down)}</b></span>
+          <span>${escapeHtml(t("downloadLabel"))} <b class="down">${fmtBytes(ts.total_down)}</b></span>
           <span class="sep">·</span>
-          <span>上传 <b class="up">${fmtBytes(ts.total_up)}</b></span>
+          <span>${escapeHtml(t("uploadLabel"))} <b class="up">${fmtBytes(ts.total_up)}</b></span>
           <span class="sep">·</span>
-          <span>站点会话 <b>${(d.sessions || []).length}</b></span>
+          <span>${escapeHtml(t("siteSessions"))} <b>${(d.sessions || []).length}</b></span>
         `;
       }
 
@@ -1804,18 +2234,18 @@
 
       function fmtDuration(seconds) {
         seconds = Math.max(0, Math.round(seconds));
-        if (seconds < 60) return `${seconds} 秒`;
-        if (seconds < 3600) return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
-        return `${Math.floor(seconds / 3600)} 小时 ${Math.floor((seconds % 3600) / 60)} 分`;
+        if (seconds < 60) return t("durationSec", { n: seconds });
+        if (seconds < 3600) return t("durationMin", { m: Math.floor(seconds / 60), s: seconds % 60 });
+        return t("durationHour", { h: Math.floor(seconds / 3600), m: Math.floor((seconds % 3600) / 60) });
       }
 
       function renderActivity(d) {
         const filterBar = document.getElementById("filterBar");
         if (state.selectedMac) {
           const dev = state.deviceMap.get(state.selectedMac);
-          const detail = dev ? ` · 窗口在线 ${dev.window_online_minutes} 分钟 · ${dev.window_visits} 条访问` : "";
+          const detail = dev ? t("windowOnlineDetail", { m: dev.window_online_minutes, v: dev.window_visits }) : "";
           filterBar.style.display = "flex";
-          filterBar.innerHTML = `<span class="filter-chip">当前设备：${escapeHtml(deviceName(state.selectedMac))}${detail} <button type="button" id="clearDeviceFilter">×</button></span>`;
+          filterBar.innerHTML = `<span class="filter-chip">${escapeHtml(t("currentDevice", { name: deviceName(state.selectedMac) }))}${escapeHtml(detail)} <button type="button" id="clearDeviceFilter">×</button></span>`;
           const btn = document.getElementById("clearDeviceFilter");
           if (btn) btn.addEventListener("click", () => { state.selectedMac = null; refresh(); });
         } else {
@@ -1826,7 +2256,7 @@
         const keepScroll = feed.scrollTop;
         const sessions = d.sessions || [];
         if (!sessions.length) {
-          feed.innerHTML = '<div class="empty">该时间窗口内暂无站点会话</div>';
+          feed.innerHTML = `<div class="empty">${escapeHtml(t("waitingSiteSessions"))}</div>`;
           return;
         }
         const now = d.now;
@@ -1863,19 +2293,27 @@
             const left = ((startPos - a.from) / span) * 100;
             const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
             const startText = fmtSmartTime(s.start_ts, now);
-            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, now);
+            const endText = s.ongoing ? t("ongoing") : fmtSmartTime(s.end_ts, now);
             const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
             const sources = (s.sources || []).map((src) => src === "tls" ? "TLS" : src === "http" ? "HTTP" : src === "dns" ? "DNS" : "TCP").join("/");
             const domains = (s.domains || []).slice(0, 4).join(", ");
             const deviceText = deviceName(s.mac, s.client_ip);
-            const title = `${s.service}${s.category ? "（" + s.category + "）" : ""} · ${deviceText} · ${startText} → ${endText} · 持续 ${fmtDuration(dur)} · ${s.hits} 次${domains ? " · " + domains : ""}${sources ? " · " + sources : ""}`;
+            const title = t("siteTooltip", {
+              service: localizeService(s.service),
+              category: categorySuffix(s.category),
+              device: deviceText,
+              start: startText,
+              end: endText,
+              dur: fmtDuration(dur),
+              hits: s.hits,
+            }) + (domains ? ` · ${domains}` : "") + (sources ? ` · ${sources}` : "");
             return `<div class="session-bar${s.ongoing ? " ongoing" : ""}" title="${escapeHtml(title)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(s.category)}"></div>`;
           }).join("");
           const totalTraffic = trafficOf(group.service);
           row.innerHTML = `
-            <div class="session-label" title="${escapeHtml(group.service + " · 估算流量 " + fmtBytes(totalTraffic) + " · " + group.sessions.length + " 段访问 · " + group.hits + " 次 · 点击查看设备明细")}">
+            <div class="session-label" title="${escapeHtml(localizeService(group.service) + " · " + t("estimatedTrafficLabel", { value: fmtBytes(totalTraffic) }) + " · " + t("segmentsHits", { n: group.sessions.length, h: group.hits }) + " · " + t("clickForDevices"))}">
               <span class="session-cat-dot" style="background:${categoryColor(group.category)}"></span>
-              <span class="session-service">${escapeHtml(group.service)}</span>
+              <span class="session-service">${escapeHtml(localizeService(group.service))}</span>
               ${group.ongoing ? '<span class="ongoing-dot"></span>' : ""}
               <span class="session-traffic">${fmtBytes(totalTraffic)}</span>
             </div>
@@ -1904,21 +2342,20 @@
 
       function renderSiteDialog(data) {
         const a = data.activity;
-        const rangeName = a.mode === "day" ? `按天 · ${state.dayDate || todayStr()}` : windowLabel(a.window);
+        const rangeName = a.mode === "day" ? `${t("byDay")} · ${state.dayDate || todayStr()}` : windowLabel(a.window);
         document.getElementById("smDot").style.background = categoryColor(data.category);
-        document.getElementById("smName").textContent = data.service;
-        document.getElementById("smSub").textContent = `${data.category || "其他"} · ${rangeName} · ${fmtRangeText(a, data.now)}`;
-        document.getElementById("smNote").textContent = data.traffic_note || "";
-        const totalEst = data.devices.reduce((n, x) => n + (x.estimated_up || 0) + (x.estimated_down || 0), 0);
+        document.getElementById("smName").textContent = localizeService(data.service);
+        document.getElementById("smSub").textContent = `${localizeCategory(data.category || "其他")} · ${rangeName} · ${fmtRangeText(a, data.now)}`;
+        document.getElementById("smNote").textContent = t("siteTrafficNote");
         document.getElementById("smStats").innerHTML = `
-          <div class="sm-stat"><div class="k">访问设备</div><div class="v">${data.device_count} 台</div></div>
-          <div class="sm-stat"><div class="k">访问时段</div><div class="v">${data.session_count} 段</div></div>
-          <div class="sm-stat"><div class="k">累计访问</div><div class="v">${data.total_hits} 次</div></div>
-          <div class="sm-stat"><div class="k">时段估算流量</div><div class="v"><span class="down">↓ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_down || 0), 0))}</span><small><span class="up">↑ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_up || 0), 0))}</span></small></div></div>
+          <div class="sm-stat"><div class="k">${escapeHtml(t("visitedDevices"))}</div><div class="v">${escapeHtml(t("siteDevices", { n: data.device_count }))}</div></div>
+          <div class="sm-stat"><div class="k">${escapeHtml(t("visitPeriods"))}</div><div class="v">${escapeHtml(t("sitePeriods", { n: data.session_count }))}</div></div>
+          <div class="sm-stat"><div class="k">${escapeHtml(t("totalVisits"))}</div><div class="v">${escapeHtml(t("siteHits", { n: data.total_hits }))}</div></div>
+          <div class="sm-stat"><div class="k">${escapeHtml(t("estimatedPeriodTraffic"))}</div><div class="v"><span class="down">↓ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_down || 0), 0))}</span><small><span class="up">↑ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_up || 0), 0))}</span></small></div></div>
         `;
         const list = document.getElementById("smDevices");
         if (!data.devices.length) {
-          list.innerHTML = '<div class="empty">该时间窗口内没有设备访问此站点</div>';
+          list.innerHTML = `<div class="empty">${escapeHtml(t("noDeviceVisited"))}</div>`;
           return;
         }
         const span = Math.max(1, a.to - a.from);
@@ -1929,33 +2366,38 @@
           card.className = "sm-device";
           const segments = d.sessions.map((s) => {
             const startText = fmtSmartTime(s.start_ts, data.now);
-            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, data.now);
+            const endText = s.ongoing ? t("ongoing") : fmtSmartTime(s.end_ts, data.now);
             return `${startText} → ${endText}`;
           });
           const shown = segments.slice(0, 4).join(" · ");
-          const extra = segments.length > 4 ? ` +${segments.length - 4} 段` : "";
+          const extra = segments.length > 4 ? t("extraSegments", { n: segments.length - 4 }) : "";
           const bars = d.sessions.map((s) => {
             const startPos = Math.max(s.start_ts, a.from);
             const endPos = Math.min(s.end_ts, a.to);
             const left = ((startPos - a.from) / span) * 100;
             const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
             const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
-            const title = `${fmtSmartTime(s.start_ts, data.now)} → ${s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, data.now)} · 持续 ${fmtDuration(dur)} · ${s.hits} 次`;
+            const title = t("siteSegTitle", {
+              start: fmtSmartTime(s.start_ts, data.now),
+              end: s.ongoing ? t("ongoing") : fmtSmartTime(s.end_ts, data.now),
+              dur: fmtDuration(dur),
+              hits: s.hits,
+            });
             return `<div class="sm-seg${s.ongoing ? " ongoing" : ""}" title="${escapeHtml(title)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(data.category)}"></div>`;
           }).join("");
           card.innerHTML = `
             <div class="sm-device-top">
               <span class="sm-device-icon type-${type}">${iconSvg(type)}</span>
               <div class="sm-device-main">
-                <div class="sm-device-name"><span class="sm-online${d.online ? " on" : ""}"></span>${escapeHtml(d.display)}</div>
-                <div class="sm-device-sub">${escapeHtml([d.ip, d.vendor].filter(Boolean).join(" · "))}</div>
+                <div class="sm-device-name"><span class="sm-online${d.online ? " on" : ""}"></span>${escapeHtml(localizeDeviceDisplay(d.display))}</div>
+                <div class="sm-device-sub">${escapeHtml([d.ip, localizeVendor(d.vendor)].filter(Boolean).join(" · "))}</div>
               </div>
               <div class="sm-device-traffic">
-                <div class="sm-traffic-main">时段 ≈ <span class="down">↓ ${fmtBytes(d.estimated_down)}</span> <span class="up">↑ ${fmtBytes(d.estimated_up)}</span></div>
-                <div class="sm-traffic-sub">窗口总流量 ↓${fmtBytes(d.window_down)} ↑${fmtBytes(d.window_up)}</div>
+                <div class="sm-traffic-main">${escapeHtml(t("estApprox"))} <span class="down">↓ ${fmtBytes(d.estimated_down)}</span> <span class="up">↑ ${fmtBytes(d.estimated_up)}</span></div>
+                <div class="sm-traffic-sub">${escapeHtml(t("windowTotal"))} ↓${fmtBytes(d.window_down)} ↑${fmtBytes(d.window_up)}</div>
               </div>
             </div>
-            <div class="sm-device-times" title="${escapeHtml(segments.join(" · "))}">访问 ${d.session_count} 段 · ${d.hits} 次 · ${escapeHtml(shown)}${extra}</div>
+            <div class="sm-device-times" title="${escapeHtml(segments.join(" · "))}">${escapeHtml(t("siteDeviceMeta", { segments: d.session_count, hits: d.hits, times: shown + extra }))}</div>
             <div class="sm-track">${bars}</div>
           `;
           list.appendChild(card);
@@ -1965,10 +2407,10 @@
       async function openSiteDialog(service, category) {
         const dlg = document.getElementById("siteDialog");
         document.getElementById("smDot").style.background = categoryColor(category || "其他");
-        document.getElementById("smName").textContent = service;
-        document.getElementById("smSub").textContent = "加载中…";
+        document.getElementById("smName").textContent = localizeService(service);
+        document.getElementById("smSub").textContent = t("loading");
         document.getElementById("smStats").innerHTML = "";
-        document.getElementById("smDevices").innerHTML = '<div class="empty">正在加载站点访问明细…</div>';
+        document.getElementById("smDevices").innerHTML = `<div class="empty">${escapeHtml(t("loadingSiteDetails"))}</div>`;
         document.getElementById("smNote").textContent = "";
         document.getElementById("smClose").innerHTML = iconSvg("close");
         if (dlg.showModal) dlg.showModal();
@@ -1977,11 +2419,11 @@
           params.set("service", service);
           const res = await fetch(`/api/site?${params.toString()}`, { cache: "no-store" });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "加载失败");
+          if (!res.ok) throw new Error(data.error || t("loadFailed"));
           renderSiteDialog(data);
         } catch (e) {
-          document.getElementById("smSub").textContent = "加载失败";
-          document.getElementById("smDevices").innerHTML = `<div class="empty">${escapeHtml(e.message || "加载失败")}</div>`;
+          document.getElementById("smSub").textContent = t("loadFailed");
+          document.getElementById("smDevices").innerHTML = `<div class="empty">${escapeHtml(e.message || t("loadFailed"))}</div>`;
         }
       }
 
@@ -1995,10 +2437,10 @@
         const errors = d.errors || [];
         const errCount = errors.filter((e) => e.level === "error").length;
         const warnCount = errors.filter((e) => e.level !== "error").length;
-        document.getElementById("errorCount").textContent = errors.length ? `${errCount} 错误 · ${warnCount} 警告` : "暂无异常";
+        document.getElementById("errorCount").textContent = errors.length ? t("errorsCount", { e: errCount, w: warnCount }) : t("noIssues");
         const el = document.getElementById("errorsList");
         if (!errors.length) {
-          el.innerHTML = '<div class="empty">路由器运行正常，暂无系统异常</div>';
+          el.innerHTML = `<div class="empty">${escapeHtml(t("routerHealthy"))}</div>`;
           return;
         }
         el.innerHTML = "";
@@ -2010,7 +2452,7 @@
             <span class="err-badge ${level}">${level === "error" ? "ERROR" : "WARN"}</span>
             <div class="err-main">
               <div class="err-message">${escapeHtml(item.message)}</div>
-              <div class="err-meta">${fmtTime(item.last_ts, true)} · ${escapeHtml(item.source)}${item.hits > 1 ? ` · 出现 ${item.hits} 次` : ""}</div>
+              <div class="err-meta">${fmtTime(item.last_ts, true)} · ${escapeHtml(item.source)}${item.hits > 1 ? escapeHtml(t("errorTimes", { n: item.hits })) : ""}</div>
             </div>
           `;
           el.appendChild(row);
@@ -2027,10 +2469,11 @@
         }
         updateRangeControls();
         const a = d.activity;
-        const rangeName = a.mode === "day" ? `按天 · ${state.dayDate || todayStr()}` : windowLabel(a.window);
+        const rangeName = a.mode === "day" ? `${t("byDay")} · ${state.dayDate || todayStr()}` : windowLabel(a.window);
         document.getElementById("globalRangeText").innerHTML = `<b>${escapeHtml(rangeName)}</b> · ${fmtRangeText(a, d.now)}`;
-        document.getElementById("onlineWindowLabel").textContent = `跟随窗口 · ${a.mode === "day" ? "按天" : windowLabel(a.window)}`;
-        document.getElementById("unifiedRangeHint").textContent = `跟随窗口 · ${a.mode === "day" ? "按天" : windowLabel(a.window)}`;
+        const follow = t("followsWindow", { range: a.mode === "day" ? t("byDay") : windowLabel(a.window) });
+        document.getElementById("onlineWindowLabel").textContent = follow;
+        document.getElementById("unifiedRangeHint").textContent = follow;
         renderStatus(d);
         renderKpis(d);
         renderDevices(d);
@@ -2041,27 +2484,30 @@
       }
 
       const DEVICE_TYPES = [
-        ["", "自动识别"],
-        ["phone", "手机"],
-        ["tablet", "平板"],
-        ["laptop", "笔记本"],
-        ["desktop", "台式机 / 电脑"],
-        ["tv", "电视"],
-        ["speaker", "音箱"],
-        ["watch", "手表 / 手环"],
-        ["camera", "摄像头"],
-        ["game", "游戏机"],
-        ["iot", "智能家居"],
-        ["printer", "打印机"],
-        ["router", "路由器"],
-        ["unknown", "未知设备"],
+        ["", "typeAuto"],
+        ["phone", "typePhone"],
+        ["tablet", "typeTablet"],
+        ["laptop", "typeLaptop"],
+        ["desktop", "typeDesktop"],
+        ["tv", "typeTv"],
+        ["speaker", "typeSpeaker"],
+        ["watch", "typeWatch"],
+        ["camera", "typeCamera"],
+        ["game", "typeGame"],
+        ["iot", "typeIot"],
+        ["printer", "typePrinter"],
+        ["router", "typeRouter"],
+        ["unknown", "typeUnknown"],
       ];
 
       function initDeviceTypeOptions() {
         const sel = document.getElementById("dmType");
-        sel.innerHTML = DEVICE_TYPES.map(([value, label]) =>
-          `<option value="${value}">${label}</option>`
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = DEVICE_TYPES.map(([value, key]) =>
+          `<option value="${value}">${escapeHtml(t(key))}</option>`
         ).join("");
+        if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
       }
 
       function updateTypePreview() {
@@ -2081,40 +2527,40 @@
         const iconEl = document.getElementById("dmIcon");
         iconEl.className = `dm-icon type-${type}`;
         iconEl.innerHTML = iconSvg(type);
-        document.getElementById("dmName").textContent = dev.display;
-        const subParts = [dev.ip, dev.mac, dev.vendor, dev.model].filter(Boolean);
+        document.getElementById("dmName").textContent = localizeDeviceDisplay(dev.display);
+        const subParts = [dev.ip, dev.mac, localizeVendor(dev.vendor), dev.model].filter(Boolean);
         document.getElementById("dmSub").textContent = subParts.join(" · ");
         const stateEl = document.getElementById("dmState");
-        stateEl.textContent = dev.online ? "在线" : "离线";
+        stateEl.textContent = t(dev.online ? "online" : "offline");
         stateEl.className = `dm-state${dev.online ? " online" : ""}`;
         document.getElementById("dmClose").innerHTML = iconSvg("close");
         document.getElementById("dmAlias").value = dev.alias || "";
         document.getElementById("dmModel").value = dev.model || "";
         document.getElementById("dmNotes").value = dev.notes || "";
-        document.getElementById("dmInfo").value = [dev.vendor || "未知厂商", linkLabel(dev.link) || dev.iface || "未知网络"].join(" · ");
+        document.getElementById("dmInfo").value = [localizeVendor(dev.vendor) || t("unknownVendor"), linkLabel(dev.link) || dev.iface || t("unknownNetwork")].join(" · ");
         const sel = document.getElementById("dmType");
         sel.value = dev.type_override || "";
         if (sel.value !== (dev.type_override || "")) sel.value = "";
         updateTypePreview();
         document.getElementById("dmStats").innerHTML = `
-          <div class="dm-stat"><div class="k">当前速率</div><div class="v"><span class="down">↓ ${fmtRate(dev.down_rate)}</span><small><span class="up">↑ ${fmtRate(dev.up_rate)}</span></small></div></div>
-          <div class="dm-stat"><div class="k">当前窗口流量</div><div class="v"><span class="down">↓ ${fmtBytes(dev.window_down)}</span><small><span class="up">↑ ${fmtBytes(dev.window_up)}</span></small></div></div>
-          <div class="dm-stat"><div class="k">累计流量</div><div class="v"><span class="down">↓ ${fmtBytes(dev.down_total)}</span><small><span class="up">↑ ${fmtBytes(dev.up_total)}</span></small></div></div>
-          <div class="dm-stat"><div class="k">窗口内活跃</div><div class="v">${dev.window_online_minutes} 分钟<small>${dev.window_visits} 条访问</small></div></div>
+          <div class="dm-stat"><div class="k">${escapeHtml(t("currentRate"))}</div><div class="v"><span class="down">↓ ${fmtRate(dev.down_rate)}</span><small><span class="up">↑ ${fmtRate(dev.up_rate)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">${escapeHtml(t("currentWindowTraffic"))}</div><div class="v"><span class="down">↓ ${fmtBytes(dev.window_down)}</span><small><span class="up">↑ ${fmtBytes(dev.window_up)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">${escapeHtml(t("totalTraffic"))}</div><div class="v"><span class="down">↓ ${fmtBytes(dev.down_total)}</span><small><span class="up">↑ ${fmtBytes(dev.up_total)}</span></small></div></div>
+          <div class="dm-stat"><div class="k">${escapeHtml(t("windowActivity"))}</div><div class="v">${escapeHtml(t("windowMinutesVisits", { m: dev.window_online_minutes }))}<small>${escapeHtml(t("windowVisitsCount", { v: dev.window_visits }))}</small></div></div>
         `;
         const sessions = (state.data.sessions || []).filter((s) => s.mac === dev.mac || (dev.ip && s.client_ip === dev.ip));
         const sitesEl = document.getElementById("dmSites");
         if (!sessions.length) {
-          sitesEl.innerHTML = '<div class="empty" style="padding:10px">当前窗口暂无站点访问</div>';
+          sitesEl.innerHTML = `<div class="empty" style="padding:10px">${escapeHtml(t("noSiteVisits"))}</div>`;
         } else {
           sitesEl.innerHTML = sessions.slice(0, 12).map((s) => {
-            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, state.data.now);
+            const endText = s.ongoing ? t("ongoing") : fmtSmartTime(s.end_ts, state.data.now);
             return `<div class="dm-site-row">
               <i class="dot" style="background:${categoryColor(s.category)}"></i>
-              <span class="dm-site-name">${escapeHtml(s.service)}</span>
+              <span class="dm-site-name">${escapeHtml(localizeService(s.service))}</span>
               ${categoryChip(s.category)}
               <span class="dm-site-time">${fmtSmartTime(s.start_ts, state.data.now)} → ${endText} · ${fmtDuration(s.ongoing ? Math.max(0, state.data.now - s.start_ts) : s.duration)}</span>
-              <span class="dm-site-hits">${s.hits} 次</span>
+              <span class="dm-site-hits">${escapeHtml(t("siteHits", { n: s.hits }))}</span>
             </div>`;
           }).join("");
         }
@@ -2162,7 +2608,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-          if (!res.ok) throw new Error("保存失败");
+          if (!res.ok) throw new Error(t("saveFailed"));
           state.editingMac = null;
           document.getElementById("deviceDialog").close();
           refresh();
@@ -2259,7 +2705,7 @@
       function updateThemeToggle() {
         const light = getTheme() === "light";
         document.getElementById("themeToggleIcon").innerHTML = light ? MOON_ICON : SUN_ICON;
-        document.getElementById("themeToggleText").textContent = light ? "深色" : "明亮";
+        document.getElementById("themeToggleText").textContent = t(light ? "themeToDark" : "themeToLight");
       }
 
       document.getElementById("themeToggle").addEventListener("click", () => {
@@ -2270,6 +2716,19 @@
         drawCharts();
       });
 
+      document.getElementById("langToggle").addEventListener("click", () => {
+        LANG = LANG === "en" ? "zh" : "en";
+        try { localStorage.setItem("router-monitor-lang", LANG); } catch (e) {}
+        document.documentElement.dataset.lang = LANG;
+        for (const id of ["deviceDialog", "siteDialog"]) {
+          const dlg = document.getElementById(id);
+          if (dlg && dlg.open) dlg.close();
+        }
+        state.editingMac = null;
+        applyI18n();
+        if (state.data) render(state.data); else refresh();
+      });
+
       document.getElementById("kpiIcoCpu").innerHTML = iconSvg("cpu");
       document.getElementById("kpiIcoMem").innerHTML = iconSvg("mem");
       document.getElementById("kpiIcoDev").innerHTML = iconSvg("dev");
@@ -2277,6 +2736,7 @@
       initDeviceTypeOptions();
       updateThemeToggle();
       updateRangeControls();
+      applyI18n();
       document.getElementById("windowDate").value = todayStr();
       refresh();
       setInterval(refresh, 3000);
