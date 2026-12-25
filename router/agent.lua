@@ -56,14 +56,64 @@ local function sh(cmd)
   return s
 end
 
+local function pid_is_script(pid, needle)
+  if not pid then return false end
+  local f = io.open("/proc/" .. pid .. "/cmdline", "r")
+  if not f then return false end
+  local cmd = f:read("*a") or ""
+  f:close()
+  return cmd:find(needle, 1, true) ~= nil
+end
+
+local function acquire_lock(lockdir)
+  local mypid_local = posix.getpid()
+  for attempt = 1, 3 do
+    local rc = os.execute("mkdir '" .. lockdir .. "' 2>/dev/null")
+    if rc == 0 or rc == true then
+      local w = io.open(lockdir .. "/pid", "w")
+      if w then
+        w:write(tostring(mypid_local))
+        w:close()
+      end
+      return true
+    end
+    local f = io.open(lockdir .. "/pid", "r")
+    local old = nil
+    if f then
+      old = tonumber(f:read("*l") or "")
+      f:close()
+    end
+    if not old then
+      socket.sleep(0.2)
+      f = io.open(lockdir .. "/pid", "r")
+      if f then
+        old = tonumber(f:read("*l") or "")
+        f:close()
+      end
+    end
+    if old and old ~= mypid_local and pid_is_script(old, "agent.lua") then
+      return false
+    else
+      os.execute("rm -rf '" .. lockdir .. "' 2>/dev/null")
+    end
+  end
+  return false
+end
+
 local mypid = posix.getpid()
+local lockdir = "/tmp/router-monitor-agent.lock"
 local pidfile = "/tmp/router-monitor-agent.pid"
+if not acquire_lock(lockdir) then
+  os.exit(0)
+end
 do
   local f = io.open(pidfile, "r")
   if f then
     local old = tonumber(f:read("*l") or "")
     f:close()
-    if old and old ~= mypid then sh("kill -9 " .. old .. " 2>/dev/null") end
+    if old and old ~= mypid and pid_is_script(old, "agent.lua") then
+      sh("kill -9 " .. old .. " 2>/dev/null")
+    end
   end
   local w = io.open(pidfile, "w")
   if w then

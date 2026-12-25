@@ -24,7 +24,7 @@ Router-side daemons:
 
 - `/data/router-monitor/udp_target` contains `<mac-ip> <telemetry-port> <capture-port>`.
 - `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua` and `capture_udp.lua` when the target file exists and the processes are missing or have stale target arguments.
-- `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid`; `capture_udp.lua` writes `/tmp/router-monitor-capture.pid`. Both kill a previous matching instance before starting.
+- `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid` and `capture_udp.lua` writes `/tmp/router-monitor-capture.pid`. Each daemon also holds an atomic `mkdir` lock directory (`/tmp/router-monitor-agent.lock`, `/tmp/router-monitor-capture.lock`) and exits if another live instance owns the lock, preventing duplicate traffic deltas or duplicate captured packets from two concurrent daemons.
 - The Mac collector binds UDP sockets to the configured bind host (usually the Mac LAN IP) and drops datagrams whose source address is not the configured router IP.
 - UDP is best-effort; there is no acknowledgement/retransmission. Sequence numbers are not included. Packet loss on a typical home LAN is expected to be negligible.
 - Legacy SSH stream mode (`transport: "ssh"`) is still supported by the collector and `agent.lua`/`capture.sh` when started manually over SSH; in that mode telemetry is written to stdout and capture is a continuous pcap stream.

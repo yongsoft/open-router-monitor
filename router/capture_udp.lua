@@ -8,22 +8,63 @@ if not HOST or not PORT then
   os.exit(1)
 end
 
+local function pid_is_script(pid, needle)
+  if not pid then return false end
+  local f = io.open("/proc/" .. pid .. "/cmdline", "r")
+  if not f then return false end
+  local cmd = f:read("*a") or ""
+  f:close()
+  return cmd:find(needle, 1, true) ~= nil
+end
+
+local function acquire_lock(lockdir)
+  local mypid_local = posix.getpid()
+  for attempt = 1, 3 do
+    local rc = os.execute("mkdir '" .. lockdir .. "' 2>/dev/null")
+    if rc == 0 or rc == true then
+      local w = io.open(lockdir .. "/pid", "w")
+      if w then
+        w:write(tostring(mypid_local))
+        w:close()
+      end
+      return true
+    end
+    local f = io.open(lockdir .. "/pid", "r")
+    local old = nil
+    if f then
+      old = tonumber(f:read("*l") or "")
+      f:close()
+    end
+    if not old then
+      socket.sleep(0.2)
+      f = io.open(lockdir .. "/pid", "r")
+      if f then
+        old = tonumber(f:read("*l") or "")
+        f:close()
+      end
+    end
+    if old and old ~= mypid_local and pid_is_script(old, "capture_udp") then
+      return false
+    else
+      os.execute("rm -rf '" .. lockdir .. "' 2>/dev/null")
+    end
+  end
+  return false
+end
+
 local mypid = posix.getpid()
+local lockdir = "/tmp/router-monitor-capture.lock"
 local pidfile = "/tmp/router-monitor-capture.pid"
+if not acquire_lock(lockdir) then
+  os.exit(0)
+end
 do
   local f = io.open(pidfile, "r")
   if f then
     local old = tonumber(f:read("*l") or "")
     f:close()
-    if old and old ~= mypid then
-      local cf = io.open("/proc/" .. old .. "/cmdline", "r")
-      if cf then
-        local cmd = cf:read("*a") or ""
-        cf:close()
-        if cmd:find("capture", 1, true) then
-          os.execute("kill -9 " .. old .. " 2>/dev/null")
-        end
-      end
+    if old and old ~= mypid and pid_is_script(old, "capture") then
+      os.execute("kill -9 " .. old .. " 2>/dev/null")
     end
   end
   local w = io.open(pidfile, "w")
@@ -41,6 +82,7 @@ local cmd = "tcpdump -i br-lan -nn -s 2048 -U -w - '" .. filter .. "' 2>/dev/nul
 local pipe = io.popen(cmd, "r")
 if not pipe then
   io.stderr:write("failed to start tcpdump\n")
+  os.execute("rm -rf '" .. lockdir .. "' 2>/dev/null")
   os.exit(1)
 end
 
@@ -78,3 +120,4 @@ while true do
   end
 end
 pipe:close()
+os.execute("rm -rf '" .. lockdir .. "' 2>/dev/null")
