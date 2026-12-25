@@ -147,7 +147,7 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 ## Using the dashboard
 
 - **Global time window** — choose 10 min / 1 hour / 6 hours / 24 hours, drag the slider for intermediate windows (10 min to 24 h), or pick a date to view a calendar day. Every panel follows the same window.
-- **Devices** — the list is ranked by total traffic in the selected window. Click a row to select/filter that device; click the arrow button on the right to open the device detail dialog.
+- **Devices** — shows all devices active in the selected time window (traffic, site visits, or online presence), including devices that are currently offline but were active during that window. Each row shows an explicit online/offline status, and the list is ranked by total traffic in the window. Click a row to select/filter that device; click the arrow button on the right to open the device detail dialog.
 - **Device detail dialog** — edit name (alias), model, device type, and notes; inspect rates, window traffic, lifetime traffic, active time, recent sites, or jump to filtering that device.
 - **Router resources** — CPU, memory, load average; raw data for short windows and hourly aggregates for longer windows.
 - **Online devices** — connected device count over the selected window with peak count.

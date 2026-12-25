@@ -402,7 +402,7 @@ Response shape:
 Notes:
 
 - `metrics`/`online`/`traffic_series` all use the unified activity range. For rolling windows ≤ 2 hours, raw 2 s metrics and 10 s traffic buckets are used; longer windows and day mode use hourly aggregates. `traffic_series.bucket` is 10–720 seconds for rolling windows and 3600 for day mode.
-- `devices` are sorted by `window_down + window_up` descending, then online, then current rate.
+- `devices` contains all devices active in the selected window: currently online, or with non-zero window traffic, site visits, or recorded online minutes. Inactive devices are omitted; each device reports `online` separately. The list is sorted by `window_down + window_up` descending, then online, then current rate.
 - `sessions` are sorted ongoing-first then latest activity descending, returned up to 2000 rows. The dashboard groups sessions by service into compact rows and draws each session segment as a separate bar on the shared time axis.
 - `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
 

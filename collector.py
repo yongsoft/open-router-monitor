@@ -1797,6 +1797,14 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
             "window_online_minutes": window_online.get(mac, 0),
             "window_visits": window_visits.get(mac, 0),
         })
+    for d in devices:
+        d["active_in_window"] = bool(
+            d["online"]
+            or (d["window_down"] + d["window_up"]) > 0
+            or d["window_visits"] > 0
+            or d["window_online_minutes"] > 0
+        )
+    devices = [d for d in devices if d["active_in_window"]]
     devices.sort(key=lambda d: (
         -(d["window_down"] + d["window_up"]),
         0 if d["online"] else 1,
