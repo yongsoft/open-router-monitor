@@ -270,7 +270,7 @@ To refresh vendor data:
 
 ## Credits
 
-- Icons: [Lucide](https://lucide.dev/) (ISC License), inlined in the dashboard.
+- Icons: [Lucide](https://lucide.dev/) (ISC License) and [Phosphor Icons](https://phosphoricons.com/) (MIT License), inlined in the dashboard.
 - OUI hardware prefix data: fetched at setup time from the nmap `nmap-mac-prefixes` dataset (not bundled in this repository).
 - Root SSH enablement on stock Xiaomi firmware: [xmir-patcher](https://github.com/openwrt-xiaomi/xmir-patcher) (separate project; not bundled or affiliated).
 - RouterMonitor is an independent project and is not affiliated with Xiaomi.
