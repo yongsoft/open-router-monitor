@@ -1224,9 +1224,25 @@ def online_series(from_ts: int, to_ts: int) -> list[dict[str, Any]]:
     return [{"ts": int(r["b"] * 60), "count": int(r["c"] or 0)} for r in rows]
 
 
-def traffic_by_mac(start: int, end: int, device_mac: str | None = None) -> dict[str, tuple[int, int]]:
+def traffic_by_mac(start: int, end: int, device_mac: str | None = None, use_raw: bool = False) -> dict[str, tuple[int, int]]:
     result: dict[str, list[int]] = {}
     with DB_LOCK:
+        if use_raw:
+            if device_mac:
+                rows = DB.execute(
+                    "SELECT mac, SUM(up) AS up, SUM(down) AS down FROM traffic_10s "
+                    "WHERE ts >= ? AND ts < ? AND mac=? GROUP BY mac",
+                    (start, end, device_mac),
+                ).fetchall()
+            else:
+                rows = DB.execute(
+                    "SELECT mac, SUM(up) AS up, SUM(down) AS down FROM traffic_10s "
+                    "WHERE ts >= ? AND ts < ? GROUP BY mac",
+                    (start, end),
+                ).fetchall()
+            for r in rows:
+                result[r["mac"]] = [int(r["up"] or 0), int(r["down"] or 0)]
+            return {mac: (vals[0], vals[1]) for mac, vals in result.items()}
         cut = last_compacted_end()
         hourly_end = min(end, cut) if cut > 0 else 0
         if hourly_end > start:
@@ -1378,7 +1394,7 @@ def sessions_from_table(now: int, from_ts: int, to_ts: int, selected: sqlite3.Ro
     if selected is not None:
         sql += " AND (mac=? OR client_ip=?)"
         args.extend([selected["mac"], selected["ip"]])
-    sql += " ORDER BY end_ts DESC, hits DESC LIMIT 1000"
+    sql += " ORDER BY end_ts DESC, hits DESC LIMIT 5000"
     with DB_LOCK:
         rows = DB.execute(sql, args).fetchall()
     result = []
@@ -1419,7 +1435,7 @@ def sessions_from_table(now: int, from_ts: int, to_ts: int, selected: sqlite3.Ro
             "duration": max(0, end_ts - start_ts),
         })
     result.sort(key=lambda x: (0 if x["ongoing"] else 1, -x["end_ts"], -x["hits"]))
-    return result[:120]
+    return result[:2000]
 
 
 def traffic_series_payload(mode: str, from_ts: int, to_ts: int, device_mac: str | None) -> dict[str, Any]:
@@ -1483,6 +1499,196 @@ def traffic_series_payload(mode: str, from_ts: int, to_ts: int, device_mac: str 
     }
 
 
+def _merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    cleaned = sorted((int(a), int(b) if int(b) > int(a) else int(a) + 1) for a, b in intervals)
+    if not cleaned:
+        return []
+    merged = [cleaned[0]]
+    for start, end in cleaned[1:]:
+        last_s, last_e = merged[-1]
+        if start <= last_e:
+            merged[-1] = (last_s, max(last_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def estimate_interval_traffic(mac: str | None, intervals: list[tuple[int, int]], from_ts: int, to_ts: int, now: int) -> tuple[int, int]:
+    if not mac or not intervals:
+        return 0, 0
+    merged = _merge_intervals(intervals)
+    raw_ok = from_ts >= now - RAW_RETENTION - 120
+
+    def overlaps(start: int, end: int) -> bool:
+        for s, e in merged:
+            if s < end and e > start:
+                return True
+        return False
+
+    up = 0.0
+    down = 0.0
+    if raw_ok:
+        with DB_LOCK:
+            rows = DB.execute(
+                "SELECT ts, up, down FROM traffic_10s WHERE mac=? AND ts >= ? AND ts < ?",
+                (mac, from_ts - 10, to_ts),
+            ).fetchall()
+        for r in rows:
+            b = int(r["ts"])
+            if overlaps(b, b + 10):
+                up += int(r["up"] or 0)
+                down += int(r["down"] or 0)
+        return int(round(up)), int(round(down))
+
+    with DB_LOCK:
+        cut = last_compacted_end()
+        for s, e in merged:
+            hour = (s // 3600) * 3600
+            while hour < e:
+                seg_s = max(s, hour)
+                seg_e = min(e, hour + 3600)
+                if seg_e > seg_s:
+                    if hour >= cut:
+                        m_start = (seg_s // 60) * 60
+                        rows = DB.execute(
+                            "SELECT minute, up, down FROM traffic_minute WHERE mac=? AND minute * 60 >= ? AND minute * 60 < ?",
+                            (mac, m_start, seg_e),
+                        ).fetchall()
+                        for r in rows:
+                            ms = int(r["minute"]) * 60
+                            me = ms + 60
+                            ov = min(me, seg_e) - max(ms, seg_s)
+                            if ov > 0:
+                                up += int(r["up"] or 0) * ov / 60.0
+                                down += int(r["down"] or 0) * ov / 60.0
+                    else:
+                        r = DB.execute(
+                            "SELECT SUM(up) AS up, SUM(down) AS down FROM traffic_hourly WHERE mac=? AND hour_ts=?",
+                            (mac, hour),
+                        ).fetchone()
+                        ov = seg_e - seg_s
+                        up += int(r["up"] or 0) * ov / 3600.0
+                        down += int(r["down"] or 0) * ov / 3600.0
+                hour += 3600
+    return int(round(up)), int(round(down))
+
+
+def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
+    service = (params.get("service") or [""])[0].strip()
+    if not service:
+        raise ValueError("missing service")
+    now = int(time.time())
+    mode, from_ts, to_ts = parse_activity_range(params, now)
+    window = to_ts - from_ts
+    with DB_LOCK:
+        rows = DB.execute(
+            "SELECT * FROM site_sessions WHERE service=? AND end_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
+            (service, from_ts, to_ts),
+        ).fetchall()
+        dev_rows = {r["mac"]: r for r in DB.execute("SELECT * FROM devices").fetchall()}
+        aliases = {
+            r["mac"]: r["alias"]
+            for r in DB.execute("SELECT mac, alias FROM device_aliases").fetchall()
+            if r["alias"]
+        }
+        ip_to_mac = {r["ip"]: r["mac"] for r in DB.execute("SELECT mac, ip FROM devices WHERE ip IS NOT NULL").fetchall()}
+    raw_mode = from_ts >= now - RAW_RETENTION - 120
+    window_traffic = traffic_by_mac(from_ts, to_ts, use_raw=raw_mode)
+
+    groups: dict[str, dict[str, Any]] = {}
+    category = enrich.category_for_service(service)
+    for r in rows:
+        raw_start = int(r["start_ts"] or 0)
+        raw_end = int(r["end_ts"] or raw_start)
+        start_ts = max(raw_start, from_ts)
+        end_ts = min(raw_end, to_ts)
+        if end_ts < from_ts or start_ts > to_ts:
+            continue
+        sources = _safe_json(r["sources"], [])
+        if not isinstance(sources, list):
+            sources = []
+        has_net = any(x in ("tls", "http", "tcp") for x in sources)
+        ongoing = (now - raw_end) <= (60 if has_net else 30) and to_ts >= now - 5
+        if ongoing:
+            end_ts = to_ts
+        client_ip = r["client_ip"] or ""
+        mac = r["mac"] or ip_to_mac.get(client_ip)
+        devkey = r["devkey"] or mac or client_ip or "unknown"
+        group = groups.get(devkey)
+        if group is None:
+            group = {
+                "devkey": devkey,
+                "mac": mac,
+                "client_ip": client_ip,
+                "service": service,
+                "category": r["category"] or category,
+                "sessions": [],
+                "hits": 0,
+                "domains": {},
+            }
+            groups[devkey] = group
+        if not group["mac"] and mac:
+            group["mac"] = mac
+        group["sessions"].append({
+            "start_ts": start_ts,
+            "end_ts": end_ts,
+            "ongoing": ongoing,
+            "hits": int(r["hits"] or 0),
+        })
+        group["hits"] += int(r["hits"] or 0)
+        domains = _safe_json(r["domains"], {})
+        if isinstance(domains, dict):
+            for dom, cnt in domains.items():
+                group["domains"][dom] = group["domains"].get(dom, 0) + int(cnt or 0)
+
+    devices_out = []
+    for group in groups.values():
+        mac = group.get("mac")
+        dev = dev_rows.get(mac) if mac else None
+        raw_hostname = dev["hostname"] if dev else None
+        hostname = meaningful_hostname(raw_hostname, mac)
+        alias = aliases.get(mac) if mac else None
+        info = enrich.enrich_device(mac, hostname, alias)
+        auto_type = info.get("device_type") or "unknown"
+        override = dev["type_override"] if dev else None
+        display = alias or hostname or (dev["ip"] if dev and dev["ip"] else None) or group["client_ip"] or mac or "Unknown"
+        intervals = [(s["start_ts"], s["end_ts"]) for s in group["sessions"]]
+        est_up, est_down = estimate_interval_traffic(mac, intervals, from_ts, to_ts, now)
+        wu, wd = window_traffic.get(mac, (0, 0)) if mac else (0, 0)
+        domains_sorted = sorted(group["domains"].items(), key=lambda kv: -kv[1])
+        devices_out.append({
+            "devkey": group["devkey"],
+            "mac": mac,
+            "client_ip": group["client_ip"],
+            "ip": dev["ip"] if dev else group["client_ip"],
+            "display": display,
+            "alias": alias,
+            "vendor": info.get("vendor"),
+            "device_type": override or auto_type,
+            "online": bool(dev and (dev["last_seen"] or 0) >= now - 120),
+            "sessions": sorted(group["sessions"], key=lambda x: x["start_ts"]),
+            "session_count": len(group["sessions"]),
+            "hits": group["hits"],
+            "estimated_up": est_up,
+            "estimated_down": est_down,
+            "window_up": wu,
+            "window_down": wd,
+            "domains": [d for d, _ in domains_sorted[:5]],
+        })
+    devices_out.sort(key=lambda d: (-(d["estimated_up"] + d["estimated_down"]), -d["hits"], d["display"]))
+    return {
+        "now": now,
+        "service": service,
+        "category": category,
+        "activity": {"mode": mode, "window": window, "from": from_ts, "to": to_ts},
+        "device_count": len(devices_out),
+        "session_count": sum(d["session_count"] for d in devices_out),
+        "total_hits": sum(d["hits"] for d in devices_out),
+        "traffic_note": "Site traffic is estimated from each device's total traffic during its visit intervals; it may include other concurrent traffic on that device.",
+        "devices": devices_out,
+    }
+
+
 def parse_activity_range(params: dict[str, list[str]], now: int) -> tuple[str, int, int]:
     def first(key: str) -> str | None:
         vals = params.get(key)
@@ -1515,7 +1721,8 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         alias_rows = DB.execute("SELECT mac, alias FROM device_aliases").fetchall()
         aliases = {r["mac"]: r["alias"] for r in alias_rows if r["alias"]}
         dev_rows = DB.execute("SELECT * FROM devices ORDER BY ip").fetchall()
-        window_traffic = traffic_by_mac(activity_start, activity_to)
+        window_use_raw = activity_mode == "rolling" and activity_window <= RAW_RETENTION
+        window_traffic = traffic_by_mac(activity_start, activity_to, use_raw=window_use_raw)
         window_online = {
             r["mac"]: int(r["n"]) for r in DB.execute(
                 "SELECT mac, COUNT(*) AS n FROM device_online_minute WHERE minute * 60 >= ? AND minute * 60 < ? GROUP BY mac",
@@ -1717,6 +1924,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             self._send(200, b'{"ok":true}', "application/json")
+            return
+        if path == "/api/site":
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                payload = site_payload(params)
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self._send(200, body, "application/json; charset=utf-8")
+            except ValueError as exc:
+                body = json.dumps({"error": str(exc)}).encode("utf-8")
+                self._send(400, body, "application/json; charset=utf-8")
+            except Exception as exc:
+                log("site api error: " + traceback.format_exc().splitlines()[-1])
+                body = json.dumps({"error": str(exc)}).encode("utf-8")
+                self._send(500, body, "application/json; charset=utf-8")
             return
         self._send(404, b"not found", "text/plain; charset=utf-8")
 

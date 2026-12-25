@@ -13,6 +13,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Online devices** — presence history and device ranking by traffic in the selected window.
 - **Per-device traffic** — upload/download totals and rates, measured on the router with `ipset` counters (no full packet mirroring).
 - **Site sessions** — TLS SNI, HTTP host/URL, DNS, and TCP connection metadata merged into compact per-device, per-site start/end session bars aligned with the traffic graph.
+- **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and estimated traffic during those visit intervals.
 - **Site grouping and categories** — CDN/static/subdomains are folded into the brand site (e.g. QQ, WeChat, Sina, Baidu, Douyin, Apple, Microsoft) and tagged with categories such as Social, News, Video, Music, Gaming, Shopping, Cloud, AI, Smart Home, and more.
 - **Device enrichment** — MAC OUI vendor lookup, device-type inference, editable alias, model, type, and notes from a device detail dialog.
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
@@ -22,6 +23,8 @@ No cloud services. No account required. Everything stays on your LAN and your co
 | Light theme | Device details |
 | --- | --- |
 | ![Light theme](docs/screenshots/dashboard-light.png) | ![Device dialog](docs/screenshots/device-details.png) |
+
+![Site detail dialog](docs/screenshots/site-details.png)
 
 ## Supported routers
 
@@ -148,7 +151,7 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 - **Device detail dialog** — edit name (alias), model, device type, and notes; inspect rates, window traffic, lifetime traffic, active time, recent sites, or jump to filtering that device.
 - **Router resources** — CPU, memory, load average; raw data for short windows and hourly aggregates for longer windows.
 - **Online devices** — connected device count over the selected window with peak count.
-- **Sites & traffic** — upload/download curves overlaid with compact site session bars. Each session row shows a color-coded category dot, site name, ongoing indicator, and a time-aligned bar. Hover a row for full details (time range, duration, hits, domains, protocols, device). Selecting a device filters the whole panel.
+- **Sites & traffic** — upload/download curves overlaid with compact site session bars. Rows are grouped by site; each discontinuous visit segment is drawn as its own bar. Hover a bar for full details (time range, duration, hits, domains, protocols, device). Click a site row to open the **site detail dialog** showing every device that accessed the site, its visit time ranges, and estimated traffic during those visits. Selecting a device filters the whole panel.
 - **System errors** — deduplicated router kernel/service errors with occurrence counts.
 - **Theme** — toggle dark/light in the header; the choice is stored in browser `localStorage`.
 - **Reset/alias APIs** — see [docs/protocol.md](docs/protocol.md#http-api).
@@ -190,6 +193,7 @@ RouterMonitor is designed so other router agents can be implemented independentl
 ## Data collection, compaction and retention
 
 - **Site sessions** (`site_sessions`) are durable records per device + site, updated in place with start/end time, hit count, domains, destination IPs, protocols, and category. Visits within 120 seconds are merged into the same session; larger gaps create a new session.
+- **Site traffic is estimated** from each device's total traffic during the intervals it visited that site (exact per-site byte accounting is not available on this router platform). The dialog labels the value as an estimate and also shows the device's total traffic for the selected window.
 - **Hourly compaction** runs every 30 seconds and compacts completed hours into:
   - `metrics_hourly` — CPU/memory average and peak, average load.
   - `traffic_hourly` — upload/download bytes per device per hour.

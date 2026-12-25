@@ -403,8 +403,58 @@ Notes:
 
 - `metrics`/`online`/`traffic_series` all use the unified activity range. For rolling windows ≤ 2 hours, raw 2 s metrics and 10 s traffic buckets are used; longer windows and day mode use hourly aggregates. `traffic_series.bucket` is 10–720 seconds for rolling windows and 3600 for day mode.
 - `devices` are sorted by `window_down + window_up` descending, then online, then current rate.
-- `sessions` are sorted ongoing-first then latest activity descending, capped at 120 rows. The dashboard clusters visible session rows by category/service and renders compact label + bar rows.
+- `sessions` are sorted ongoing-first then latest activity descending, returned up to 2000 rows. The dashboard groups sessions by service into compact rows and draws each session segment as a separate bar on the shared time axis.
 - `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
+
+
+### `GET /api/site`
+
+Per-device breakdown for one site/service over a time range. Accepts `service` plus the same activity parameters as `/api/dashboard` (`activity_window`, or `activity_mode=day` with `activity_from`/`activity_to`).
+
+Response:
+
+```json
+{
+  "now": 1798208096,
+  "service": "WeChat",
+  "category": "Social",
+  "activity": {"mode": "rolling", "window": 3600, "from": 1798204496, "to": 1798208096},
+  "device_count": 2,
+  "session_count": 3,
+  "total_hits": 42,
+  "traffic_note": "Site traffic is estimated ...",
+  "devices": [
+    {
+      "devkey": "d0:11:e5:89:2c:56",
+      "mac": "d0:11:e5:89:2c:56",
+      "client_ip": "10.1.1.7",
+      "ip": "10.1.1.7",
+      "display": "My Mac",
+      "alias": "My Mac",
+      "vendor": "Apple",
+      "device_type": "laptop",
+      "online": true,
+      "sessions": [
+        {"start_ts": 1798205642, "end_ts": 1798208096, "ongoing": true, "hits": 12}
+      ],
+      "session_count": 1,
+      "hits": 12,
+      "estimated_up": 100000,
+      "estimated_down": 500000,
+      "window_up": 120000,
+      "window_down": 700000,
+      "domains": ["extshort.weixin.qq.com", "minorshort.weixin.qq.com"]
+    }
+  ]
+}
+```
+
+Traffic estimation:
+
+- For rolling windows within the 2-hour raw retention, traffic is summed from `traffic_10s` buckets overlapping the device's visit intervals.
+- For older/longer ranges, traffic is prorated from `traffic_minute` (current uncompacted hour) and `traffic_hourly` (completed hours) by the overlap duration of each visit interval.
+- Instant sessions (`start == end`) are treated as a 1-second interval.
+- The estimate includes any other traffic the device generated during those intervals; it is not exact per-site byte accounting. `window_up`/`window_down` give the device's total traffic in the selected window for comparison.
 
 ### `GET /api/health`
 

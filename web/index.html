@@ -769,6 +769,44 @@
       .date-controls input[type="date"] { font-size: 12px; padding: 6px 9px; border-radius: 9px; }
       .ghost-btn { font-size: 12px; padding: 6px 11px; border-radius: 9px; }
       dialog { border-radius: 20px; }
+
+      #siteDialog { width: min(820px, 95vw); }
+      .sm-head { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--border-soft); }
+      .sm-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+      .sm-title { flex: 1; min-width: 0; }
+      .sm-name { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sm-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+      .sm-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 14px; max-height: 68vh; overflow-y: auto; }
+      .sm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .sm-stat { border: 1px solid var(--border-soft); border-radius: 12px; padding: 10px 12px; background: var(--surface-1); }
+      .sm-stat .k { font-size: 11px; color: var(--muted); }
+      .sm-stat .v { font-size: 15px; font-weight: 700; margin-top: 4px; }
+      .sm-stat .v small { display: block; font-size: 10.5px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+      .sm-devices { display: flex; flex-direction: column; gap: 10px; }
+      .sm-device { border: 1px solid var(--border-soft); border-radius: 13px; padding: 12px 14px; background: var(--surface-1); display: flex; flex-direction: column; gap: 8px; }
+      .sm-device-top { display: flex; align-items: center; gap: 10px; }
+      .sm-device-icon { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border); display: grid; place-items: center; flex: none; }
+      .sm-device-icon svg { width: 18px; height: 18px; }
+      .sm-device-main { flex: 1; min-width: 0; }
+      .sm-device-name { font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 7px; }
+      .sm-online { width: 7px; height: 7px; border-radius: 50%; background: var(--dev-dot-off); flex: none; }
+      .sm-online.on { background: var(--green); }
+      .sm-device-sub { font-size: 11px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sm-device-traffic { text-align: right; flex: none; }
+      .sm-traffic-main { font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .sm-traffic-sub { font-size: 10px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+      .sm-device-times { font-size: 11.5px; color: var(--text-strong); line-height: 1.5; word-break: break-word; }
+      .sm-device-times .muted { color: var(--muted); }
+      .sm-track { position: relative; height: 10px; border-radius: 999px; background: var(--track-bg); }
+      .sm-seg { position: absolute; top: 1px; height: 8px; border-radius: 999px; background: var(--lane-color, var(--blue)); opacity: 0.88; min-width: 3px; }
+      .sm-seg.ongoing { opacity: 1; box-shadow: 0 0 8px var(--lane-color, var(--blue)); }
+      .sm-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 22px; border-top: 1px solid var(--border-soft); flex-wrap: wrap; }
+      .sm-note { font-size: 10.5px; color: var(--faint); flex: 1; min-width: 220px; line-height: 1.45; }
+      .session-row { cursor: pointer; }
+      @media (max-width: 600px) {
+        .sm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .sm-device-traffic { max-width: 150px; }
+      }
       #deviceDialog { width: min(760px, 95vw); }
       .dm-head { padding: 20px 22px; gap: 14px; }
       .dm-icon { width: 48px; height: 48px; border-radius: 14px; }
@@ -1049,6 +1087,29 @@
       </div>
     </dialog>
 
+
+    <dialog id="siteDialog">
+      <div class="site-modal">
+        <div class="sm-head">
+          <span class="sm-dot" id="smDot"></span>
+          <div class="sm-title">
+            <div class="sm-name" id="smName">站点</div>
+            <div class="sm-sub" id="smSub">加载中…</div>
+          </div>
+          <button class="dm-close" id="smClose" type="button" title="关闭"></button>
+        </div>
+        <div class="sm-body">
+          <div class="sm-stats" id="smStats"></div>
+          <div class="sm-devices" id="smDevices"></div>
+        </div>
+        <div class="sm-foot">
+          <span class="sm-note" id="smNote"></span>
+          <div class="dm-actions">
+            <button class="btn-primary" id="smOk" type="button">关闭</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
     <script>
       const CHART_PALETTE = {
         dark: {
@@ -1718,40 +1779,158 @@
           feed.innerHTML = '<div class="empty">该时间窗口内暂无站点会话</div>';
           return;
         }
-        feed.innerHTML = "";
         const now = d.now;
         const a = d.activity;
         const span = Math.max(1, a.to - a.from);
+        const groups = new Map();
         for (const s of sessions) {
+          let group = groups.get(s.service);
+          if (!group) {
+            group = { service: s.service, category: s.category, sessions: [], hits: 0, latest: 0, ongoing: false };
+            groups.set(s.service, group);
+          }
+          group.sessions.push(s);
+          group.hits += s.hits || 0;
+          group.latest = Math.max(group.latest, s.end_ts);
+          group.ongoing = group.ongoing || s.ongoing;
+        }
+        const ordered = [...groups.values()].sort((x, y) => (y.latest - x.latest) || (y.hits - x.hits));
+        feed.innerHTML = "";
+        for (const group of ordered) {
           const row = document.createElement("div");
-          row.className = `session-row${s.ongoing ? " ongoing" : ""}`;
-          const type = deviceIconClass(s.mac, s.client_ip);
-          const startText = fmtSmartTime(s.start_ts, now);
-          const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, now);
-          const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
-          const sources = (s.sources || []).map((src) => src === "tls" ? "TLS" : src === "http" ? "HTTP" : src === "dns" ? "DNS" : "TCP").join("/");
-          const domains = (s.domains || []).slice(0, 4).join(", ");
-          const deviceText = deviceName(s.mac, s.client_ip);
-          const title = `${s.service}${s.category ? "（" + s.category + "）" : ""} · ${deviceText} · ${startText} → ${endText} · 持续 ${fmtDuration(dur)} · ${s.hits} 次${domains ? " · " + domains : ""}${sources ? " · " + sources : ""}`;
-          const startPos = Math.max(s.start_ts, a.from);
-          const endPos = Math.min(s.end_ts, a.to);
-          const left = ((startPos - a.from) / span) * 100;
-          const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
-          row.title = title;
+          row.className = `session-row${group.ongoing ? " ongoing" : ""}`;
+          const bars = group.sessions.map((s) => {
+            const startPos = Math.max(s.start_ts, a.from);
+            const endPos = Math.min(s.end_ts, a.to);
+            if (endPos < startPos && s.end_ts < a.from) return "";
+            const left = ((startPos - a.from) / span) * 100;
+            const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
+            const startText = fmtSmartTime(s.start_ts, now);
+            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, now);
+            const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
+            const sources = (s.sources || []).map((src) => src === "tls" ? "TLS" : src === "http" ? "HTTP" : src === "dns" ? "DNS" : "TCP").join("/");
+            const domains = (s.domains || []).slice(0, 4).join(", ");
+            const deviceText = deviceName(s.mac, s.client_ip);
+            const title = `${s.service}${s.category ? "（" + s.category + "）" : ""} · ${deviceText} · ${startText} → ${endText} · 持续 ${fmtDuration(dur)} · ${s.hits} 次${domains ? " · " + domains : ""}${sources ? " · " + sources : ""}`;
+            return `<div class="session-bar${s.ongoing ? " ongoing" : ""}" title="${escapeHtml(title)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(s.category)}"></div>`;
+          }).join("");
           row.innerHTML = `
-            <div class="session-label">
-              <span class="session-cat-dot" style="background:${categoryColor(s.category)}"></span>
-              <span class="session-service">${escapeHtml(s.service)}</span>
-              ${s.ongoing ? '<span class="ongoing-dot"></span>' : ""}
+            <div class="session-label" title="${escapeHtml(group.service + " · " + group.sessions.length + " 段访问 · " + group.hits + " 次 · 点击查看设备明细")}">
+              <span class="session-cat-dot" style="background:${categoryColor(group.category)}"></span>
+              <span class="session-service">${escapeHtml(group.service)}</span>
+              ${group.ongoing ? '<span class="ongoing-dot"></span>' : ""}
             </div>
-            <div class="session-track">
-              <div class="session-bar${s.ongoing ? " ongoing" : ""}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(s.category)}"></div>
-            </div>
+            <div class="session-track">${bars}</div>
           `;
+          row.addEventListener("click", () => openSiteDialog(group.service, group.category));
           feed.appendChild(row);
         }
         feed.scrollTop = keepScroll;
       }
+
+      function activityQueryParams() {
+        const params = new URLSearchParams();
+        if (state.activityMode === "day" && state.dayDate) {
+          const parts = state.dayDate.split("-").map(Number);
+          const start = Math.floor(new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime() / 1000);
+          const end = Math.floor(new Date(parts[0], parts[1] - 1, parts[2] + 1, 0, 0, 0, 0).getTime() / 1000);
+          params.set("activity_mode", "day");
+          params.set("activity_from", String(start));
+          params.set("activity_to", String(end));
+        } else {
+          params.set("activity_window", String(state.windowSeconds));
+        }
+        return params;
+      }
+
+      function renderSiteDialog(data) {
+        const a = data.activity;
+        const rangeName = a.mode === "day" ? `按天 · ${state.dayDate || todayStr()}` : windowLabel(a.window);
+        document.getElementById("smDot").style.background = categoryColor(data.category);
+        document.getElementById("smName").textContent = data.service;
+        document.getElementById("smSub").textContent = `${data.category || "其他"} · ${rangeName} · ${fmtRangeText(a, data.now)}`;
+        document.getElementById("smNote").textContent = data.traffic_note || "";
+        const totalEst = data.devices.reduce((n, x) => n + (x.estimated_up || 0) + (x.estimated_down || 0), 0);
+        document.getElementById("smStats").innerHTML = `
+          <div class="sm-stat"><div class="k">访问设备</div><div class="v">${data.device_count} 台</div></div>
+          <div class="sm-stat"><div class="k">访问时段</div><div class="v">${data.session_count} 段</div></div>
+          <div class="sm-stat"><div class="k">累计访问</div><div class="v">${data.total_hits} 次</div></div>
+          <div class="sm-stat"><div class="k">时段估算流量</div><div class="v"><span class="down">↓ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_down || 0), 0))}</span><small><span class="up">↑ ${fmtBytes(data.devices.reduce((n, x) => n + (x.estimated_up || 0), 0))}</span></small></div></div>
+        `;
+        const list = document.getElementById("smDevices");
+        if (!data.devices.length) {
+          list.innerHTML = '<div class="empty">该时间窗口内没有设备访问此站点</div>';
+          return;
+        }
+        const span = Math.max(1, a.to - a.from);
+        list.innerHTML = "";
+        for (const d of data.devices) {
+          const type = d.device_type || "unknown";
+          const card = document.createElement("div");
+          card.className = "sm-device";
+          const segments = d.sessions.map((s) => {
+            const startText = fmtSmartTime(s.start_ts, data.now);
+            const endText = s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, data.now);
+            return `${startText} → ${endText}`;
+          });
+          const shown = segments.slice(0, 4).join(" · ");
+          const extra = segments.length > 4 ? ` +${segments.length - 4} 段` : "";
+          const bars = d.sessions.map((s) => {
+            const startPos = Math.max(s.start_ts, a.from);
+            const endPos = Math.min(s.end_ts, a.to);
+            const left = ((startPos - a.from) / span) * 100;
+            const width = Math.max(0.7, ((Math.max(startPos, endPos) - startPos) / span) * 100);
+            const dur = s.ongoing ? Math.max(0, a.to - s.start_ts) : Math.max(0, s.end_ts - s.start_ts);
+            const title = `${fmtSmartTime(s.start_ts, data.now)} → ${s.ongoing ? "正在访问" : fmtSmartTime(s.end_ts, data.now)} · 持续 ${fmtDuration(dur)} · ${s.hits} 次`;
+            return `<div class="sm-seg${s.ongoing ? " ongoing" : ""}" title="${escapeHtml(title)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--lane-color:${categoryColor(data.category)}"></div>`;
+          }).join("");
+          card.innerHTML = `
+            <div class="sm-device-top">
+              <span class="sm-device-icon type-${type}">${iconSvg(type)}</span>
+              <div class="sm-device-main">
+                <div class="sm-device-name"><span class="sm-online${d.online ? " on" : ""}"></span>${escapeHtml(d.display)}</div>
+                <div class="sm-device-sub">${escapeHtml([d.ip, d.vendor].filter(Boolean).join(" · "))}</div>
+              </div>
+              <div class="sm-device-traffic">
+                <div class="sm-traffic-main">时段 ≈ <span class="down">↓ ${fmtBytes(d.estimated_down)}</span> <span class="up">↑ ${fmtBytes(d.estimated_up)}</span></div>
+                <div class="sm-traffic-sub">窗口总流量 ↓${fmtBytes(d.window_down)} ↑${fmtBytes(d.window_up)}</div>
+              </div>
+            </div>
+            <div class="sm-device-times" title="${escapeHtml(segments.join(" · "))}">访问 ${d.session_count} 段 · ${d.hits} 次 · ${escapeHtml(shown)}${extra}</div>
+            <div class="sm-track">${bars}</div>
+          `;
+          list.appendChild(card);
+        }
+      }
+
+      async function openSiteDialog(service, category) {
+        const dlg = document.getElementById("siteDialog");
+        document.getElementById("smDot").style.background = categoryColor(category || "其他");
+        document.getElementById("smName").textContent = service;
+        document.getElementById("smSub").textContent = "加载中…";
+        document.getElementById("smStats").innerHTML = "";
+        document.getElementById("smDevices").innerHTML = '<div class="empty">正在加载站点访问明细…</div>';
+        document.getElementById("smNote").textContent = "";
+        document.getElementById("smClose").innerHTML = iconSvg("close");
+        if (dlg.showModal) dlg.showModal();
+        try {
+          const params = activityQueryParams();
+          params.set("service", service);
+          const res = await fetch(`/api/site?${params.toString()}`, { cache: "no-store" });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "加载失败");
+          renderSiteDialog(data);
+        } catch (e) {
+          document.getElementById("smSub").textContent = "加载失败";
+          document.getElementById("smDevices").innerHTML = `<div class="empty">${escapeHtml(e.message || "加载失败")}</div>`;
+        }
+      }
+
+      document.getElementById("smClose").addEventListener("click", () => document.getElementById("siteDialog").close());
+      document.getElementById("smOk").addEventListener("click", () => document.getElementById("siteDialog").close());
+      document.getElementById("siteDialog").addEventListener("click", (ev) => {
+        if (ev.target === ev.currentTarget) ev.currentTarget.close();
+      });
 
       function renderErrors(d) {
         const errors = d.errors || [];
