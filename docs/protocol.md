@@ -18,13 +18,15 @@ RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transpor
 | Stream | Router process | UDP target | Content |
 | --- | --- | --- | --- |
 | Telemetry | `lua /data/router-monitor/agent.lua <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | One UTF-8 JSON object per UDP datagram (terminated with `\n`) |
+| Flow deltas | `/data/router-monitor/flow_agent_armv7 <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | JSON `flow` event datagrams containing per-connection byte deltas (batched, ≤60 flows per datagram) |
 | Capture | `lua /data/router-monitor/capture_udp.lua <mac-ip> <capture-port>` | Mac LAN IP, default `8790` | One pcap datagram per packet: 24-byte pcap global header + 16-byte record header + packet bytes |
 
 Router-side daemons:
 
 - `/data/router-monitor/udp_target` contains `<mac-ip> <telemetry-port> <capture-port>`.
-- `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua` and `capture_udp.lua` when the target file exists and the processes are missing or have stale target arguments.
-- `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid` and `capture_udp.lua` writes `/tmp/router-monitor-capture.pid`. Each daemon also holds an atomic `mkdir` lock directory (`/tmp/router-monitor-agent.lock`, `/tmp/router-monitor-capture.lock`) and exits if another live instance owns the lock, preventing duplicate traffic deltas or duplicate captured packets from two concurrent daemons.
+- `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua`, `capture_udp.lua`, and `flow_agent_armv7` when the target file exists and the processes are missing or have stale target arguments. It also enables `/proc/sys/net/netfilter/nf_conntrack_acct`.
+- `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid`, `capture_udp.lua` to `/tmp/router-monitor-capture.pid`, and `flow_agent_armv7` to `/tmp/router-monitor-flow.pid`. Each daemon also holds an atomic `mkdir` lock directory (`/tmp/router-monitor-agent.lock`, `/tmp/router-monitor-capture.lock`, `/tmp/router-monitor-flow.lock`) and exits if another live instance owns the lock, preventing duplicate traffic deltas, flow deltas, or captured packets from concurrent daemons.
+- `agent.lua` adds every `br-lan` client IP seen in DHCP leases/ARP to the `mon_up`/`mon_down` ipsets. DHCP-lease IPs take precedence over stale/incomplete ARP entries; all known client IPs are re-added to the ipsets every 30 seconds so membership failures recover automatically.
 - The Mac collector binds UDP sockets to the configured bind host (usually the Mac LAN IP) and drops datagrams whose source address is not the configured router IP.
 - UDP is best-effort; there is no acknowledgement/retransmission. Sequence numbers are not included. Packet loss on a typical home LAN is expected to be negligible.
 - Legacy SSH stream mode (`transport: "ssh"`) is still supported by the collector and `agent.lua`/`capture.sh` when started manually over SSH; in that mode telemetry is written to stdout and capture is a continuous pcap stream.
@@ -108,7 +110,7 @@ Per-device byte deltas since the previous poll (emitted every 1 second, only whe
 | `up_total` / `down_total` | Cumulative counters since the ipset members were added |
 | `mac` | Device MAC when known from the current device map |
 
-> Counters measure forwarded WAN traffic for `br-lan` clients. Local/LAN-only traffic is not counted. Accuracy requires NSS offload (`ecm`) to be unloaded.
+> Counters measure forwarded WAN traffic for `br-lan` clients. Local/LAN-only traffic is not counted. Accuracy requires NSS offload (`ecm`) to be unloaded. A client IP is counted only while it is a member of the ipsets; the agent adds new `br-lan` clients from DHCP leases/ARP and resyncs membership every 30 seconds.
 
 ### 2.5 `dns_query` and `dns_reply`
 
@@ -183,6 +185,37 @@ Error/warn lines filtered incrementally from `/tmp/messages` (syslog-ng). Noisy 
 | `source` | Program name from the syslog line, or `kernel` |
 | `message` | Message body, truncated to 500 characters |
 
+### 2.8 `flow`
+
+Per-connection byte deltas from Linux conntrack accounting (`nf_conntrack_acct=1`), emitted every second by `flow_agent_armv7` when at least one flow changed. The agent reads `/proc/net/nf_conntrack` and tracks IPv4 TCP/UDP flows where one endpoint is a `10.1.1.*`/`192.168.32.*` client (not the router) and the other endpoint is not a local LAN address. On the first poll existing counters are baselined silently; new flows report their current counters and existing flows report deltas. Items are batched (up to 60 per datagram) to stay within UDP limits.
+
+```json
+{
+  "t": "flow",
+  "ts": 1798213700,
+  "items": [
+    {
+      "client": "10.1.1.7",
+      "cport": 54826,
+      "remote": "172.66.0.218",
+      "rport": 443,
+      "proto": "tcp",
+      "up": 37183,
+      "down": 1563261
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `client` / `cport` | LAN client IP and local source port of the connection |
+| `remote` / `rport` | Remote IP and port |
+| `proto` | `tcp` or `udp` |
+| `up` / `down` | Byte deltas since the previous poll: client → remote (`up`) and remote → client (`down`) |
+
+> Flow counters are best-effort and UDP-transported. Direction was verified against conntrack: outbound client original tuple bytes are upload; reply tuple bytes are download. Counting requires `nf_conntrack_acct=1`; the agent sets it at startup.
+
 ---
 
 ## 3. Packet capture stream
@@ -214,11 +247,14 @@ The Mac-side parser (`collector.py`) emits normalized `visit` events with these 
   "domain": "www.example.com",
   "dst_ip": "104.20.23.154",
   "dst_port": 443,
+  "client_port": 54826,
   "proto": "tcp",
   "source": "tls",
   "detail": ""
 }
 ```
+
+`client_port` is the client-side TCP/UDP source port; the collector combines `(client_ip, client_port, dst_ip, dst_port, proto)` with captured TLS SNI/HTTP to map conntrack `flow` deltas to the exact service.
 
 | Source | Extraction | Notes |
 | --- | --- | --- |
@@ -291,6 +327,7 @@ Raw high-frequency tables:
 | --- | --- | --- |
 | `system_metrics` | ~2 s from `sys` events | 2 hours |
 | `traffic_10s` | 10 s buckets derived from `traffic` deltas | 2 hours |
+| `site_traffic_10s` | 10 s attributed site/device byte buckets from `flow` events | 2 hours |
 | `traffic_minute` | 1 min buckets (current hour) | deleted after hourly compaction |
 | `dns_queries` | one row per DNS query (current hour) | deleted after hourly compaction |
 | `visits` | legacy raw visit table | migrated once into `site_sessions`, then emptied |
@@ -300,8 +337,9 @@ Raw high-frequency tables:
 1. For every completed hour since `meta.last_compacted_hour`, compact:
    - `system_metrics` → `metrics_hourly` (avg + max CPU/mem, avg load, sample count)
    - `traffic_minute` → `traffic_hourly`, then delete that hour's minute rows
+   - `site_traffic_10s` → `site_traffic_hourly` (grouped by device and service; raw 10 s rows are kept for 2 hours for rolling windows)
    - `dns_queries` → `dns_hourly` (grouped by device and domain), then delete that hour's raw rows
-2. Delete raw `system_metrics` and `traffic_10s` older than 2 hours.
+2. Delete raw `system_metrics`, `traffic_10s`, and `site_traffic_10s` older than 2 hours.
 3. Update `meta.last_compacted_hour`.
 4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` and `site_sessions` 90 days, `sys_errors` and online minute tables 30 days.
 
@@ -408,7 +446,7 @@ Notes:
 - `metrics`/`online`/`traffic_series` all use the unified activity range. For rolling windows ≤ 2 hours, raw 2 s metrics and 10 s traffic buckets are used; longer windows and day mode use hourly aggregates. `traffic_series.bucket` is 10–720 seconds for rolling windows and 3600 for day mode.
 - `devices` contains all devices active in the selected window: currently online, or with non-zero window traffic, site visits, or recorded online minutes. Inactive devices are omitted; each device reports `online` separately. The list is sorted by `window_down + window_up` descending, then online, then current rate.
 - `sessions` are sorted ongoing-first then latest activity descending, returned up to 2000 rows. The dashboard groups sessions by service into compact rows, ranks those rows by `site_traffic` total descending, and draws each session segment as a separate bar on the shared time axis.
-- `site_traffic` maps each service to `{up, down, total}` estimated traffic. Each device traffic bucket is split (integer bytes, remainder distributed) across services whose sessions were active at that time, so site totals do not double-count overlapping sessions. A synthetic `__other__` entry holds any remaining window traffic not covered by site sessions; the sum of all `site_traffic` entries equals the selected window traffic total exactly. The dashboard renders this as a non-clickable "Unattributed traffic" row.
+- `site_traffic` maps each service to `{up, down, total}` attributed traffic. When the flow agent has data in the window, values come from conntrack per-flow byte deltas attributed to services using exact client-port TLS SNI/HTTP mappings, destination-IP service mappings from recent site sessions, and DNS IP/domain mappings; if no flow data is available, the collector falls back to the older time-overlap split. Attributed values are normalised against the window traffic totals, and a synthetic `__other__` entry holds any remaining traffic; the sum of all `site_traffic` entries equals the selected window traffic total exactly. The dashboard renders `__other__` as a non-clickable "Unattributed traffic" row.
 - `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
 
 
@@ -455,11 +493,11 @@ Response:
 }
 ```
 
-Traffic estimation:
+Traffic attribution:
 
-- Every device traffic bucket (`traffic_10s`, or `traffic_minute` / `traffic_hourly` for longer ranges) is credited to the services whose sessions for that device were active during that bucket. If several services were active at the same time, the bucket is split equally between them, so a bucket is never counted twice.
-- Instant sessions (`start == end`) are treated as a 1-second interval.
-- Therefore the sum of estimated traffic across all sites for a device never exceeds that device's total traffic in the window; `window_up`/`window_down` show the device total for comparison. It is still an estimate and not exact per-site byte accounting.
+- Per-connection byte deltas from `flow` events are stored in `site_traffic_10s` (bucket timestamps; 2-hour retention) and compacted hourly into `site_traffic_hourly` (365-day retention). Each flow is attributed to `(device MAC, service)` using exact TLS SNI/HTTP client-port flow mappings first, then destination-IP service mappings learned from recent sessions, then DNS destination-IP → domain mappings; flows whose client device or service cannot be resolved are skipped and remain in the unattributed residual.
+- When flow data exists in the window, `/api/site` uses these attributed bytes; otherwise it falls back to attributing session time intervals. Values are capped against each device's window traffic, so `window_up`/`window_down` remain the authoritative device totals; internal `site_traffic["__other__"]` appears only in `/api/dashboard`.
+- SNI/hardcoded IP/CDN limitations can still cause small misattributions; e.g. TLS 1.3 ECH or QUIC without DNS/IP mapping remains unattributed. Long-lived connections that started before flow mapping was recorded may only be mapped after reconnection or via destination IP.
 
 ### `GET /api/health`
 
@@ -492,7 +530,9 @@ Update device metadata. Body:
 
 | File | Role |
 | --- | --- |
-| `agent.lua` | Lua 5.1 telemetry agent (uses `cjson`, `socket`, `posix`); PID guard `/tmp/router-monitor-agent.pid`; emits NDJSON to stdout |
+| `agent.lua` | Lua 5.1 telemetry agent (uses `cjson`, `socket`, `posix`); PID guard `/tmp/router-monitor-agent.pid`; adds LAN clients to ipsets and emits NDJSON |
+| `flow_agent.go` | Go source for the conntrack per-flow byte delta agent (stdlib only) |
+| `flow_agent_armv7` | Prebuilt static ARMv7 Linux binary of `flow_agent.go`; PID/lock guard `/tmp/router-monitor-flow.{pid,lock}` |
 | `capture_udp.lua` | Spawns tcpdump with the BPF filter, reads pcap records, sends one UDP datagram per packet to the Mac; PID guard `/tmp/router-monitor-capture.pid` |
 | `capture.sh` | Legacy single-instance tcpdump wrapper for SSH stream mode |
 | `init.sh` | Idempotent persistent boot setup, UDP daemon watchdog, also run from firewall include and cron every minute |
@@ -503,6 +543,7 @@ Update device metadata. Body:
 
 - Unloads Qualcomm NSS offload (`rmmod ecm`) when present, so `ipset`/iptables counters and `br-lan` capture see forwarded traffic.
 - Enables root SSH key login and patches dropbear's release-channel check; persists via `/etc/crontabs/root` and a firewall include (`firewall.router_monitor`).
+- Enables `/proc/sys/net/netfilter/nf_conntrack_acct=1` (also set by `flow_agent_armv7` at startup) so per-connection byte counters are available.
 - Enables dnsmasq query logging (`dhcp.@dnsmasq[0].logqueries=1`, `logfacility=/tmp/dnsmasq-monitor.log`) and restarts dnsmasq only when config changes.
 - Truncates the DNS log at 5 MB.
 

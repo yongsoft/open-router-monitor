@@ -7,6 +7,8 @@ CRON_LINE="* * * * * $MON_DIR/init.sh >/dev/null 2>&1"
 
 mkdir -p /tmp/router-monitor
 
+[ -w /proc/sys/net/netfilter/nf_conntrack_acct ] && echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+
 if lsmod 2>/dev/null | grep -q '^ecm '; then
   rmmod ecm 2>/dev/null
 fi
@@ -76,12 +78,30 @@ ensure_daemon() {
   fi
 }
 
+ensure_bin_daemon() {
+  BIN="$1"
+  PIDFILE="$2"
+  ARG1="$3"
+  ARG2="$4"
+  [ -x "$MON_DIR/$BIN" ] || return 0
+  OLD=$(cat "$PIDFILE" 2>/dev/null)
+  if [ -n "$OLD" ] && [ -r "/proc/$OLD/cmdline" ]; then
+    CMD=$(tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null)
+    case "$CMD" in
+      *"$BIN"*"$ARG1"*"$ARG2"*) return 0 ;;
+    esac
+    kill -9 "$OLD" 2>/dev/null
+  fi
+  "$MON_DIR/$BIN" "$ARG1" "$ARG2" >/dev/null 2>&1 &
+}
+
 UDP_TARGET_FILE="$MON_DIR/udp_target"
 if [ -f "$UDP_TARGET_FILE" ]; then
   read UDP_HOST UDP_TPORT UDP_CPORT < "$UDP_TARGET_FILE" 2>/dev/null
   if [ -n "$UDP_HOST" ] && [ -n "$UDP_TPORT" ] && [ -n "$UDP_CPORT" ]; then
     ensure_daemon agent.lua /tmp/router-monitor-agent.pid "$UDP_HOST" "$UDP_TPORT"
     ensure_daemon capture_udp.lua /tmp/router-monitor-capture.pid "$UDP_HOST" "$UDP_CPORT"
+    ensure_bin_daemon flow_agent_armv7 /tmp/router-monitor-flow.pid "$UDP_HOST" "$UDP_TPORT"
   fi
 fi
 

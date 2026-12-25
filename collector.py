@@ -67,6 +67,9 @@ STATE: dict[str, Any] = {
     "status": {"agent": False, "capture": False, "agent_ts": 0, "capture_ts": 0, "metrics_ts": 0},
     "minute_cache": {},
     "visit_cache": {},
+    "flow_domains": {},
+    "ip_domains": {},
+    "ip_services": {},
 }
 
 STOP = threading.Event()
@@ -260,6 +263,32 @@ def open_db() -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS idx_sessions_end ON site_sessions(end_ts);
         CREATE INDEX IF NOT EXISTS idx_sessions_dev_service ON site_sessions(devkey, service, end_ts);
         CREATE INDEX IF NOT EXISTS idx_sessions_mac ON site_sessions(mac);
+        CREATE TABLE IF NOT EXISTS site_traffic_10s (
+          ts INTEGER,
+          mac TEXT,
+          service TEXT,
+          up INTEGER DEFAULT 0,
+          down INTEGER DEFAULT 0,
+          PRIMARY KEY (ts, mac, service)
+        );
+        CREATE TABLE IF NOT EXISTS site_traffic_hourly (
+          hour_ts INTEGER,
+          mac TEXT,
+          service TEXT,
+          up INTEGER DEFAULT 0,
+          down INTEGER DEFAULT 0,
+          PRIMARY KEY (hour_ts, mac, service)
+        );
+        CREATE TABLE IF NOT EXISTS flow_domains (
+          key TEXT PRIMARY KEY,
+          service TEXT,
+          ts INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS ip_services (
+          ip TEXT PRIMARY KEY,
+          service TEXT,
+          ts INTEGER
+        );
         CREATE TABLE IF NOT EXISTS meta (
           key TEXT PRIMARY KEY,
           value TEXT
@@ -469,6 +498,17 @@ def compact_hour(hour_start: int) -> None:
                 (hour_start, r["dev"], r["domain"], int(r["n"] or 0)),
             )
         DB.execute("DELETE FROM dns_queries WHERE ts >= ? AND ts < ?", (hour_start, hour_end))
+        site_rows = DB.execute(
+            "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_10s "
+            "WHERE ts >= ? AND ts < ? GROUP BY mac, service",
+            (hour_start, hour_end),
+        ).fetchall()
+        for r in site_rows:
+            DB.execute(
+                "INSERT INTO site_traffic_hourly (hour_ts, mac, service, up, down) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(hour_ts, mac, service) DO UPDATE SET up=excluded.up, down=excluded.down",
+                (hour_start, r["mac"], r["service"], int(r["up"] or 0), int(r["down"] or 0)),
+            )
         set_meta("last_compacted_hour", hour_start)
         DB.commit()
 
@@ -503,6 +543,7 @@ def run_compaction() -> None:
         cutoff = now - RAW_RETENTION
         DB.execute("DELETE FROM system_metrics WHERE ts < ?", (cutoff,))
         DB.execute("DELETE FROM traffic_10s WHERE ts < ?", (cutoff,))
+        DB.execute("DELETE FROM site_traffic_10s WHERE ts < ?", (cutoff - 10,))
         DB.commit()
 
 
@@ -653,13 +694,16 @@ def record_dns_reply(ev: dict[str, Any]) -> None:
     domain = ev.get("qdomain") or ev.get("name") or ""
     if not domain:
         return
+    domain = domain.lower()
     with DB_LOCK:
         DB.execute(
             "INSERT INTO ip_domains (ip, domain, ts) VALUES (?,?,?) "
             "ON CONFLICT(ip) DO UPDATE SET domain=excluded.domain, ts=excluded.ts",
-            (ip, domain.lower(), ts),
+            (ip, domain, ts),
         )
         DB.commit()
+    with STATE_LOCK:
+        STATE.setdefault("ip_domains", {})[ip] = domain
 
 
 def record_traffic(ev: dict[str, Any]) -> None:
@@ -715,13 +759,73 @@ def record_traffic(ev: dict[str, Any]) -> None:
             DB.commit()
 
 
+def record_flow_traffic(ev: dict[str, Any]) -> None:
+    ts = int(ev.get("ts") or time.time())
+    bucket = ts - (ts % 10)
+    items = ev.get("items") or []
+    if not items:
+        return
+    with STATE_LOCK:
+        ip_to_mac = dict(STATE.get("ip_to_mac") or {})
+        flow_domains = dict(STATE.get("flow_domains") or {})
+        ip_domains = dict(STATE.get("ip_domains") or {})
+        ip_services = dict(STATE.get("ip_services") or {})
+    totals: dict[tuple[str, str], list[int]] = {}
+    for item in items:
+        client = str(item.get("client") or "")
+        remote = str(item.get("remote") or "")
+        if not client or not remote:
+            continue
+        up = int(item.get("up") or 0)
+        down = int(item.get("down") or 0)
+        if up <= 0 and down <= 0:
+            continue
+        mac = ip_to_mac.get(client)
+        if not mac:
+            continue
+        cport = int(item.get("cport") or 0)
+        rport = int(item.get("rport") or 0)
+        proto = str(item.get("proto") or "tcp")
+        key = f"{client}|{cport}|{remote}|{rport}|{proto}"
+        fd = flow_domains.get(key)
+        service = None
+        if fd and 0 <= ts - int(fd.get("ts") or 0) <= 86400:
+            service = fd.get("service")
+        if not service:
+            ips = ip_services.get(remote)
+            if ips and 0 <= ts - int(ips.get("ts") or 0) <= 30 * 86400:
+                service = ips.get("service")
+        if not service:
+            domain = ip_domains.get(remote)
+            if domain:
+                service = enrich.classify_domain(domain)
+        if not service:
+            continue
+        agg = totals.setdefault((mac, service), [0, 0])
+        agg[0] += up
+        agg[1] += down
+    if not totals:
+        return
+    with DB_LOCK:
+        for (mac, service), (up, down) in totals.items():
+            DB.execute(
+                "INSERT INTO site_traffic_10s (ts, mac, service, up, down) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(ts, mac, service) DO UPDATE SET up=up+excluded.up, down=down+excluded.down",
+                (bucket, mac, service, up, down),
+            )
+        DB.commit()
+
+
 def record_visit(ev: dict[str, Any]) -> None:
     ts = int(ev.get("ts") or time.time())
     client = ev.get("client_ip") or ""
     dst_ip = ev.get("dst_ip") or ""
+    dst_port = int(ev.get("dst_port") or 0)
     src = ev.get("source") or "tls"
     domain = (ev.get("domain") or "").lower() or None
     detail = ev.get("detail") or ""
+    proto = ev.get("proto") or "tcp"
+    client_port = int(ev.get("client_port") or 0)
     mac = resolve_mac(client)
     if domain is None and dst_ip:
         with DB_LOCK:
@@ -731,6 +835,34 @@ def record_visit(ev: dict[str, Any]) -> None:
     if not domain:
         return
     merge_session_row(ts, ts, client, mac, domain, dst_ip, 1, src, detail)
+    if src in ("tls", "http"):
+        service = enrich.classify_domain(domain)
+        with STATE_LOCK:
+            if dst_ip:
+                STATE.setdefault("ip_services", {})[dst_ip] = {"service": service, "ts": ts}
+            if client_port and client and dst_ip:
+                key = f"{client}|{client_port}|{dst_ip}|{dst_port}|{proto}"
+                fmap = STATE.setdefault("flow_domains", {})
+                fmap[key] = {"service": service, "ts": ts}
+                if len(fmap) > 8000:
+                    cutoff = ts - 86400
+                    for k in [k for k, v in fmap.items() if int(v.get("ts") or 0) < cutoff]:
+                        fmap.pop(k, None)
+        with DB_LOCK:
+            if dst_ip:
+                DB.execute(
+                    "INSERT INTO ip_services (ip, service, ts) VALUES (?,?,?) "
+                    "ON CONFLICT(ip) DO UPDATE SET service=excluded.service, ts=excluded.ts",
+                    (dst_ip, service, ts),
+                )
+            if client_port and client and dst_ip:
+                key = f"{client}|{client_port}|{dst_ip}|{dst_port}|{proto}"
+                DB.execute(
+                    "INSERT INTO flow_domains (key, service, ts) VALUES (?,?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET service=excluded.service, ts=excluded.ts",
+                    (key, service, ts),
+                )
+            DB.commit()
 
 
 def record_system(ev: dict[str, Any]) -> None:
@@ -815,6 +947,9 @@ def presence_loop() -> None:
                     DB.execute("DELETE FROM traffic_10s WHERE ts < ?", (now - RAW_RETENTION,))
                     DB.execute("DELETE FROM metrics_hourly WHERE hour_ts < ?", ((now - 30 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM traffic_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
+                    DB.execute("DELETE FROM site_traffic_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
+                    DB.execute("DELETE FROM flow_domains WHERE ts < ?", (now - 86400,))
+                    DB.execute("DELETE FROM ip_services WHERE ts < ?", (now - 30 * 86400,))
                     DB.execute("DELETE FROM dns_hourly WHERE hour_ts < ?", ((now - 90 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM site_sessions WHERE end_ts < ?", (now - 90 * 86400,))
                     DB.execute("DELETE FROM sys_errors WHERE last_ts < ?", (now - 30 * 86400,))
@@ -843,6 +978,8 @@ def process_event(kind: str, ev: dict[str, Any]) -> None:
         record_system(ev)
     elif t == "syslog":
         record_syslog(ev)
+    elif t == "flow":
+        record_flow_traffic(ev)
     elif t == "ping":
         with STATE_LOCK:
             STATE["status"]["agent_ts"] = time.time()
@@ -1002,6 +1139,7 @@ def parse_packet(pkt: bytes, deadline_ts: int) -> tuple[str, dict[str, Any]] | N
                 "domain": sni,
                 "dst_ip": dst,
                 "dst_port": dport,
+                "client_port": sport,
                 "proto": "tcp",
                 "source": "tls",
                 "detail": "",
@@ -1015,6 +1153,7 @@ def parse_packet(pkt: bytes, deadline_ts: int) -> tuple[str, dict[str, Any]] | N
                 "domain": domain,
                 "dst_ip": dst,
                 "dst_port": dport,
+                "client_port": sport,
                 "proto": "tcp",
                 "source": "http",
                 "detail": detail,
@@ -1027,6 +1166,7 @@ def parse_packet(pkt: bytes, deadline_ts: int) -> tuple[str, dict[str, Any]] | N
                 "domain": None,
                 "dst_ip": dst,
                 "dst_port": dport,
+                "client_port": sport,
                 "proto": "tcp",
                 "source": "tcp",
                 "detail": "",
@@ -1753,7 +1893,11 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         ip_to_mac = {r["ip"]: r["mac"] for r in DB.execute("SELECT mac, ip FROM devices WHERE ip IS NOT NULL").fetchall()}
     raw_mode = from_ts >= now - RAW_RETENTION - 120
     window_traffic = traffic_by_mac(from_ts, to_ts, use_raw=raw_mode)
-    attribution = attribute_service_traffic(from_ts, to_ts, now)["device_service"]
+    flow_attr = flow_service_traffic(from_ts, to_ts, now)
+    if flow_attr["has_data"]:
+        attribution = flow_attr["device_service"]
+    else:
+        attribution = attribute_service_traffic(from_ts, to_ts, now)["device_service"]
 
     groups: dict[str, dict[str, Any]] = {}
     category = enrich.category_for_service(service)
@@ -1812,10 +1956,14 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         auto_type = info.get("device_type") or "unknown"
         override = dev["type_override"] if dev else None
         display = alias or hostname or (dev["ip"] if dev and dev["ip"] else None) or group["client_ip"] or mac or "Unknown"
+        wu, wd = window_traffic.get(mac, (0, 0)) if mac else (0, 0)
         est = attribution.get((mac, service), {}) if mac else {}
         est_up = int(est.get("up") or 0)
         est_down = int(est.get("down") or 0)
-        wu, wd = window_traffic.get(mac, (0, 0)) if mac else (0, 0)
+        if est_up > wu:
+            est_up = wu
+        if est_down > wd:
+            est_down = wd
         domains_sorted = sorted(group["domains"].items(), key=lambda kv: -kv[1])
         devices_out.append({
             "devkey": group["devkey"],
@@ -1848,6 +1996,95 @@ def site_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         "traffic_note": "Site traffic is an estimated share of device traffic during visit intervals, split across services active at the same time.",
         "devices": devices_out,
     }
+
+
+def flow_service_traffic(from_ts: int, to_ts: int, now: int, device_mac: str | None = None) -> dict[str, Any]:
+    totals: dict[tuple[str, str], list[int]] = {}
+    has_data = False
+    with DB_LOCK:
+        raw_mode = from_ts >= now - RAW_RETENTION - 120
+        if raw_mode:
+            if DB.execute(
+                "SELECT 1 FROM site_traffic_10s WHERE ts + 10 > ? AND ts < ? LIMIT 1", (from_ts, to_ts)
+            ).fetchone() is not None:
+                has_data = True
+            if device_mac:
+                rows = DB.execute(
+                    "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_10s "
+                    "WHERE ts + 10 > ? AND ts < ? AND mac=? GROUP BY mac, service",
+                    (from_ts, to_ts, device_mac),
+                ).fetchall()
+            else:
+                rows = DB.execute(
+                    "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_10s "
+                    "WHERE ts + 10 > ? AND ts < ? GROUP BY mac, service",
+                    (from_ts, to_ts),
+                ).fetchall()
+            for r in rows:
+                key = (r["mac"], r["service"])
+                agg = totals.setdefault(key, [0, 0])
+                agg[0] += int(r["up"] or 0)
+                agg[1] += int(r["down"] or 0)
+        else:
+            cut = last_compacted_end()
+            h_end = min(to_ts, cut) if cut > 0 else 0
+            if h_end > from_ts:
+                if DB.execute(
+                    "SELECT 1 FROM site_traffic_hourly WHERE hour_ts >= ? AND hour_ts < ? LIMIT 1",
+                    (from_ts, h_end),
+                ).fetchone() is not None:
+                    has_data = True
+                if device_mac:
+                    rows = DB.execute(
+                        "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_hourly "
+                        "WHERE hour_ts >= ? AND hour_ts < ? AND mac=? GROUP BY mac, service",
+                        (from_ts, h_end, device_mac),
+                    ).fetchall()
+                else:
+                    rows = DB.execute(
+                        "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_hourly "
+                        "WHERE hour_ts >= ? AND hour_ts < ? GROUP BY mac, service",
+                        (from_ts, h_end),
+                    ).fetchall()
+                for r in rows:
+                    key = (r["mac"], r["service"])
+                    agg = totals.setdefault(key, [0, 0])
+                    agg[0] += int(r["up"] or 0)
+                    agg[1] += int(r["down"] or 0)
+            m_start = max(from_ts, cut)
+            if m_start < to_ts:
+                if DB.execute(
+                    "SELECT 1 FROM site_traffic_10s WHERE ts >= ? AND ts < ? LIMIT 1",
+                    (m_start, to_ts),
+                ).fetchone() is not None:
+                    has_data = True
+                if device_mac:
+                    rows = DB.execute(
+                        "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_10s "
+                        "WHERE ts >= ? AND ts < ? AND mac=? GROUP BY mac, service",
+                        (m_start, to_ts, device_mac),
+                    ).fetchall()
+                else:
+                    rows = DB.execute(
+                        "SELECT mac, service, SUM(up) AS up, SUM(down) AS down FROM site_traffic_10s "
+                        "WHERE ts >= ? AND ts < ? GROUP BY mac, service",
+                        (m_start, to_ts),
+                    ).fetchall()
+                for r in rows:
+                    key = (r["mac"], r["service"])
+                    agg = totals.setdefault(key, [0, 0])
+                    agg[0] += int(r["up"] or 0)
+                    agg[1] += int(r["down"] or 0)
+    services: dict[str, dict[str, int]] = {}
+    device_service: dict[tuple[str, str], dict[str, int]] = {}
+    for (mac, service), vals in totals.items():
+        up, down = vals
+        device_service[(mac, service)] = {"up": up, "down": down, "total": up + down}
+        cur = services.setdefault(service, {"up": 0, "down": 0, "total": 0})
+        cur["up"] += up
+        cur["down"] += down
+        cur["total"] += up + down
+    return {"services": services, "device_service": device_service, "has_data": has_data}
 
 
 def estimate_service_traffic(
@@ -1986,13 +2223,31 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
 
     sessions = sessions_from_table(now, activity_from, activity_to, selected)
     ip_to_mac_dash = {r["ip"]: r["mac"] for r in dev_rows if r["ip"] and r["mac"]}
-    site_traffic = estimate_service_traffic(
-        sessions, activity_from, activity_to, now, ip_to_mac_dash,
-        device_mac=selected["mac"] if selected else None,
-    )
-    traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected["mac"] if selected else None)
+    selected_mac = selected["mac"] if selected else None
+    flow_attr = flow_service_traffic(activity_from, activity_to, now, selected_mac)
+    if flow_attr["has_data"]:
+        site_traffic = flow_attr["services"]
+    else:
+        site_traffic = attribute_service_traffic(
+            activity_from, activity_to, now, device_mac=selected_mac
+        )["services"]
+    traffic_series = traffic_series_payload(activity_mode, activity_from, activity_to, selected_mac)
     attr_up = sum(v["up"] for v in site_traffic.values())
     attr_down = sum(v["down"] for v in site_traffic.values())
+    total_up = int(traffic_series.get("total_up") or 0)
+    total_down = int(traffic_series.get("total_down") or 0)
+    if attr_up > total_up or attr_down > total_down:
+        up_scale = (total_up / attr_up) if attr_up > total_up and attr_up > 0 else 1.0
+        down_scale = (total_down / attr_down) if attr_down > total_down and attr_down > 0 else 1.0
+        scaled: dict[str, dict[str, int]] = {}
+        for name, vals in site_traffic.items():
+            su = int(vals["up"] * up_scale) if attr_up > total_up else int(vals["up"])
+            sd = int(vals["down"] * down_scale) if attr_down > total_down else int(vals["down"])
+            if su or sd:
+                scaled[name] = {"up": su, "down": sd, "total": su + sd}
+        site_traffic = scaled
+        attr_up = sum(v["up"] for v in site_traffic.values())
+        attr_down = sum(v["down"] for v in site_traffic.values())
     residual_up = max(0, traffic_series["total_up"] - attr_up)
     residual_down = max(0, traffic_series["total_down"] - attr_down)
     if residual_up or residual_down:
@@ -2223,6 +2478,49 @@ def main() -> None:
     except Exception:
         log("startup migration/compaction error: " + traceback.format_exc().splitlines()[-1])
     backfill_traffic_10s()
+    with DB_LOCK:
+        existing_domains = {
+            r["ip"]: r["domain"] for r in DB.execute("SELECT ip, domain FROM ip_domains").fetchall()
+        }
+        existing_flow_domains = {
+            r["key"]: {"service": r["service"], "ts": int(r["ts"] or 0)}
+            for r in DB.execute("SELECT key, service, ts FROM flow_domains").fetchall()
+        }
+        existing_ip_services = {
+            r["ip"]: {"service": r["service"], "ts": int(r["ts"] or 0)}
+            for r in DB.execute("SELECT ip, service, ts FROM ip_services").fetchall()
+        }
+        seed_rows = DB.execute(
+            "SELECT service, ips, end_ts FROM site_sessions WHERE end_ts >= ? ORDER BY end_ts ASC",
+            (int(time.time()) - 7 * 86400,),
+        ).fetchall()
+        seed_services: dict[str, dict[str, Any]] = {}
+        for r in seed_rows:
+            try:
+                ips_list = json.loads(r["ips"] or "[]")
+            except Exception:
+                ips_list = []
+            if not isinstance(ips_list, list):
+                continue
+            ets = int(r["end_ts"] or 0)
+            for dip in ips_list:
+                if isinstance(dip, str) and dip:
+                    cur = seed_services.get(dip)
+                    if cur is None or ets >= cur["ts"]:
+                        seed_services[dip] = {"service": r["service"], "ts": ets}
+        for dip, val in seed_services.items():
+            if dip not in existing_ip_services or int(existing_ip_services[dip]["ts"]) < val["ts"]:
+                existing_ip_services[dip] = val
+                DB.execute(
+                    "INSERT INTO ip_services (ip, service, ts) VALUES (?,?,?) "
+                    "ON CONFLICT(ip) DO UPDATE SET service=excluded.service, ts=excluded.ts",
+                    (dip, val["service"], val["ts"]),
+                )
+        DB.commit()
+    with STATE_LOCK:
+        STATE.setdefault("ip_domains", {}).update(existing_domains)
+        STATE.setdefault("flow_domains", {}).update(existing_flow_domains)
+        STATE.setdefault("ip_services", {}).update(existing_ip_services)
     if settings.TRANSPORT == "ssh":
         threads = [
             threading.Thread(target=agent_stream_loop, name="agent", daemon=True),

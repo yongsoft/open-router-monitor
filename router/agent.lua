@@ -162,6 +162,15 @@ local function ensure_rules()
 end
 
 local known_ips = {}
+local synced_ips = {}
+
+local function resync_ipsets()
+  local cmds = {}
+  for ip in pairs(synced_ips) do
+    cmds[#cmds + 1] = "ipset add mon_up " .. ip .. " -exist; ipset add mon_down " .. ip .. " -exist"
+  end
+  if #cmds > 0 then sh(table.concat(cmds, "; ")) end
+end
 
 local function collect_devices()
   local by_mac = {}
@@ -171,7 +180,7 @@ local function collect_devices()
       mac = norm_mac(mac)
       if mac and ip and ip:match("^%d+%.%d+%.%d+%.%d+$") and ip ~= "0.0.0.0" then
         if host == "*" or host == "" then host = nil end
-        by_mac[mac] = { mac = mac, ip = ip, hostname = host, iface = "br-lan" }
+        by_mac[mac] = { mac = mac, ip = ip, hostname = host, iface = "br-lan", from_lease = true }
       end
     end
   end)
@@ -184,10 +193,13 @@ local function collect_devices()
         if not item then
           item = { mac = mac, ip = ip }
           by_mac[mac] = item
+        elseif not item.from_lease then
+          if flags == "0x2" then
+            item.ip = ip
+          end
         end
-        item.ip = ip
-        item.iface = iface
-        item.arp = flags ~= "0x0"
+        if iface and iface ~= "" then item.iface = iface end
+        item.arp = item.arp or (flags == "0x2")
       end
     end
   end)
@@ -199,6 +211,7 @@ local function collect_devices()
     if mac and local_flag == "no" then mac_port[mac] = tonumber(port) end
   end
   local devices = {}
+  local ipset_cmds = {}
   ip_mac = {}
   for mac, item in pairs(by_mac) do
     if item.iface == "br-lan" then
@@ -209,18 +222,20 @@ local function collect_devices()
       elseif iface then
         item.link = "wifi"
       end
+      if item.ip then
+        ip_mac[item.ip] = mac
+        known_ips[item.ip] = true
+        if not synced_ips[item.ip] then
+          synced_ips[item.ip] = true
+          ipset_cmds[#ipset_cmds + 1] = "ipset add mon_up " .. item.ip .. " -exist; ipset add mon_down " .. item.ip .. " -exist"
+        end
+      end
     elseif item.iface == "br-miot" then
       item.link = "miot"
     end
-    if item.iface == "br-lan" then
-      ip_mac[item.ip] = mac
-      if not known_ips[item.ip] then
-        known_ips[item.ip] = true
-        sh("ipset add mon_up " .. item.ip .. " -exist; ipset add mon_down " .. item.ip .. " -exist")
-      end
-    end
     devices[#devices + 1] = item
   end
+  if #ipset_cmds > 0 then sh(table.concat(ipset_cmds, "; ")) end
   table.sort(devices, function(a, b)
     return (a.ip or "") < (b.ip or "")
   end)
@@ -591,6 +606,7 @@ while true do
   if t - last_rules >= 30 then
     last_rules = t
     ensure_rules()
+    resync_ipsets()
   end
   if t - last_ports >= 60 then
     last_ports = t

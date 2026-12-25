@@ -14,7 +14,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Online devices** — presence history and device ranking by traffic in the selected window.
 - **Per-device traffic** — upload/download totals and rates, measured on the router with `ipset` counters (no full packet mirroring).
 - **Site sessions** — TLS SNI, HTTP host/URL, DNS, and TCP connection metadata merged into compact per-device, per-site start/end session bars aligned with the traffic graph.
-- **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and estimated traffic during those visit intervals.
+- **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and connection-tracked traffic attributed to that site.
 - **Site grouping and categories** — CDN/static/subdomains are folded into the brand site (e.g. QQ, WeChat, Sina, Baidu, Douyin, Apple, Microsoft) and tagged with categories such as Social, News, Video, Music, Gaming, Shopping, Cloud, AI, Smart Home, and more.
 - **Device enrichment** — MAC OUI vendor lookup, device-type inference, editable alias, model, type, and notes from a device detail dialog.
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
@@ -50,12 +50,13 @@ Other devices can be added by implementing the same wire protocol — see [docs/
 ┌──────────────────────────── Xiaomi router (daemons, root) ────────────────────────┐
 │                                                                                    │
 │  agent.lua  ── UDP / 8789 ──┐  devices, traffic counters, DNS queries,             │
+│  flow_agent_armv7 ──────────┤  per-connection byte deltas (conntrack accounting),  │
 │                             │  CPU/memory, syslog, capture heartbeat               │
 │  capture_udp.lua / tcpdump ─┴─ UDP / 8790 ── filtered pcap datagrams (SNI/HTTP/SYN)│
 │                                                                                    │
 │  /data/router-monitor/init.sh ── persistent boot setup + cron watchdog:            │
 │                                   SSH key, DNS logging, NSS offload off,            │
-│                                   starts agent.lua & capture_udp.lua daemons        │
+│                                   conntrack accounting, starts all three daemons    │
 └────────────────────────────────────────────────────────────────────────────────────┘
                                           │ UDP datagrams (router → Mac)
                                           ▼
@@ -117,7 +118,7 @@ The script asks for your Xiaomi router admin account and password (default usern
 1. Logs in through the router's local web API with your credentials.
 2. Checks the detected model and firmware and confirms support.
 3. Connects to the router over SSH (generating `secrets/router_monitor_rsa` if needed).
-4. Uploads `router/agent.lua`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`.
+4. Uploads `router/agent.lua`, `router/capture_udp.lua`, `router/flow_agent_armv7`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`.
 5. Writes `/data/router-monitor/udp_target` with this computer's LAN IP and UDP ports, runs the persistent router setup (SSH key login, DNS query logging, NSS offload disabled, cron/firewall boot hooks), and starts the UDP telemetry/capture daemons.
 6. Writes `config.json` (UDP listener on your LAN IP, ports 8789/8790) and downloads the MAC OUI database into `data/oui.txt` (optional).
 7. On macOS, installs and starts a launchd service `com.routermonitor`.
@@ -160,7 +161,7 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 - **Device detail dialog** — edit name (alias), model, device type, and notes; inspect rates, window traffic, lifetime traffic, active time, recent sites, or jump to filtering that device.
 - **Router resources** — CPU, memory, load average; raw data for short windows and hourly aggregates for longer windows.
 - **Online devices** — connected device count over the selected window with peak count.
-- **Sites & traffic** — upload/download curves overlaid with compact site session bars. Rows are grouped by site and ranked by estimated site traffic (highest traffic first, not by visit count); each discontinuous visit segment is drawn as its own bar, with the estimated traffic shown next to the site name. Hover a bar for full details (time range, duration, hits, domains, protocols, device). Click a site row to open the **site detail dialog** showing every device that accessed the site, its visit time ranges, and estimated traffic during those visits. Selecting a device filters the whole panel.
+- **Sites & traffic** — upload/download curves overlaid with compact site session bars. Rows are grouped by site and ranked by attributed site traffic (highest traffic first, not by visit count); each discontinuous visit segment is drawn as its own bar, with the attributed traffic shown next to the site name. Hover a bar for full details (time range, duration, hits, domains, protocols, device). Click a site row to open the **site detail dialog** showing every device that accessed the site, its visit time ranges, and attributed traffic during those visits. Selecting a device filters the whole panel. Traffic that cannot be attributed to a site is shown as an **Unattributed traffic** row so the rows always sum to the window total.
 - **System errors** — deduplicated router kernel/service errors with occurrence counts.
 - **Theme** — toggle dark/light in the header; the choice is stored in browser `localStorage`.
 - **Reset/alias APIs** — see [docs/protocol.md](docs/protocol.md#http-api).
@@ -208,12 +209,13 @@ RouterMonitor is designed so other router agents can be implemented independentl
 ## Data collection, compaction and retention
 
 - **Site sessions** (`site_sessions`) are durable records per device + site, updated in place with start/end time, hit count, domains, destination IPs, protocols, and category. Visits within 120 seconds are merged into the same session; larger gaps create a new session.
-- **Site traffic is estimated** by splitting each device traffic bucket across the services whose sessions were active at that time, so overlapping site sessions do not double-count. Any remaining traffic in the window that could not be matched to a site session is shown as an **Unattributed traffic** row, so the site rows always add up to the window total. It is still an estimate (exact per-site byte accounting is not available on this router platform); the dialog labels the value as an estimate and also shows the device's total traffic for the selected window.
+- **Site traffic attribution** uses per-connection byte accounting from Linux conntrack (`flow_agent_armv7`, shipped as a small static armv7 binary built from `router/flow_agent.go`). Every second the agent reads `/proc/net/nf_conntrack` byte counters and sends per-flow deltas to the Mac. The collector maps each flow to a device and service using: (1) the exact local client port captured from TLS SNI / HTTP connections, (2) destination-IP → service mappings learned from recent site sessions, and (3) destination-IP → domain mappings from DNS replies. Unmatched flows are left unattributed. If the flow agent is not running or has no data in the window, the collector falls back to the previous time-overlap allocation (split across concurrently active site sessions). The attributed values are normalised so they never exceed the window traffic totals, and any remaining traffic is shown as the **Unattributed traffic** row, so the site rows always add up to the window total exactly. Domain/IP mapping can introduce small misattributions (for example shared CDN IPs or encrypted DNS).
 - **Hourly compaction** runs every 30 seconds and compacts completed hours into:
   - `metrics_hourly` — CPU/memory average and peak, average load.
   - `traffic_hourly` — upload/download bytes per device per hour.
+  - `site_traffic_hourly` — attributed upload/download bytes per device and service per hour.
   - `dns_hourly` — DNS query counts per device and domain per hour.
-- Raw data is pruned after compaction: 2 hours for 2-second system metrics and 10-second traffic buckets, current hour for minute traffic and raw DNS queries.
+- Raw data is pruned after compaction: 2 hours for 2-second system metrics, 10-second traffic buckets, and 10-second site-attributed traffic buckets; current hour for minute traffic and raw DNS queries.
 - Aggregate retention: system metrics 30 days, traffic 365 days, DNS and site sessions 90 days, system errors 30 days.
 - Raw packets are never stored; only parsed metadata is decoded on the Mac. HTTPS payloads and URLs are not decrypted.
 
@@ -222,7 +224,8 @@ RouterMonitor is designed so other router agents can be implemented independentl
 RouterMonitor observes network metadata for devices on your LAN. Use it only on networks and devices you are authorized to monitor, and tell household members if appropriate.
 
 - **HTTPS content is not decrypted.** You see the domain (TLS SNI), destination IP/port, rates, bytes, and timing — not URL paths or payload contents.
-- **QUIC/UDP sites** are identified through DNS lookups; only per-device traffic totals are available for UDP.
+- **QUIC/UDP sites** are identified through DNS lookups and destination-IP mappings; TLS SNI is unavailable for UDP, so UDP traffic attribution is best-effort.
+- **Long-lived connections** opened before the flow agent/collector started may be unattributed until the connection is re-established or mapped by destination IP; the UI reports this traffic as Unattributed.
 - **DoH/DoT/private relay** bypasses router DNS logging; SNI and traffic totals still apply.
 - The capture parser targets the primary `br-lan` subnet and IPv4; guest/IoT bridge traffic and full IPv6 per-site attribution are not currently modeled.
 - The router must keep NSS offload (`ecm`) disabled for accurate per-device traffic counters and packet visibility.
@@ -242,6 +245,8 @@ RouterMonitor observes network metadata for devices on your LAN. Use it only on 
 │   └── index.html            # Dashboard (vanilla HTML/CSS/JS, dark + light)
 ├── router/
 │   ├── agent.lua             # Router-side NDJSON telemetry agent (UDP push or stdout)
+│   ├── flow_agent.go         # Go source for per-connection conntrack byte delta agent
+│   ├── flow_agent_armv7      # Prebuilt static armv7 binary deployed to the router
 │   ├── capture_udp.lua       # tcpdump → pcap datagrams over UDP to Mac
 │   ├── capture.sh            # Legacy tcpdump stream wrapper for SSH mode
 │   └── init.sh               # Persistent router setup + daemon/cron watchdog
