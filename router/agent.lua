@@ -2,6 +2,21 @@ local cjson = require("cjson")
 local socket = require("socket")
 local posix = require("posix")
 
+local UDP_HOST = arg and arg[1] or nil
+local UDP_PORT = arg and tonumber(arg[2]) or nil
+local udp_sock = nil
+if UDP_HOST and UDP_PORT then
+  local ok, err = pcall(function()
+    local s = socket.udp()
+    s:setpeername(UDP_HOST, UDP_PORT)
+    udp_sock = s
+  end)
+  if not ok then
+    io.stderr:write("udp init failed: " .. tostring(err) .. "\n")
+    os.exit(1)
+  end
+end
+
 local DNS_LOG = "/tmp/dnsmasq-monitor.log"
 local LEASES = "/tmp/dhcp.leases"
 local ARP = "/proc/net/arp"
@@ -9,8 +24,28 @@ local ARP = "/proc/net/arp"
 io.stdout:setvbuf("line")
 
 local function emit(obj)
-  local ok = io.stdout:write(cjson.encode(obj), "\n")
+  local payload = cjson.encode(obj)
+  if udp_sock then
+    if #payload < 60000 then
+      udp_sock:send(payload .. "\n")
+    end
+    return
+  end
+  local ok = io.stdout:write(payload, "\n")
   if not ok then os.exit(0) end
+end
+
+local function capture_alive()
+  local f = io.open("/tmp/router-monitor-capture.pid", "r")
+  if not f then return false end
+  local pid = tonumber(f:read("*l") or "")
+  f:close()
+  if not pid then return false end
+  local cf = io.open("/proc/" .. pid .. "/cmdline", "r")
+  if not cf then return false end
+  local cmd = cf:read("*a") or ""
+  cf:close()
+  return cmd:find("capture", 1, true) ~= nil
 end
 
 local function sh(cmd)
@@ -493,7 +528,7 @@ while true do
   end
   if t - last_ping >= 5 then
     last_ping = t
-    emit({ t = "ping", ts = os.time() })
+    emit({ t = "ping", ts = os.time(), capture = capture_alive() })
   end
   if t - last_traffic >= 1 then
     last_traffic = t

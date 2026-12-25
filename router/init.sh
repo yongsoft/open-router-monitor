@@ -55,4 +55,34 @@ if ! uci -q get firewall.router_monitor >/dev/null 2>&1; then
   uci commit firewall
 fi
 
+
+ensure_daemon() {
+  SCRIPT="$1"
+  PIDFILE="$2"
+  ARG1="$3"
+  ARG2="$4"
+  OLD=$(cat "$PIDFILE" 2>/dev/null)
+  if [ -n "$OLD" ] && [ -r "/proc/$OLD/cmdline" ]; then
+    CMD=$(tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null)
+    case "$CMD" in
+      *"$SCRIPT"*"$ARG1"*"$ARG2"*) return 0 ;;
+    esac
+    kill -9 "$OLD" 2>/dev/null
+  fi
+  if command -v nohup >/dev/null 2>&1; then
+    nohup lua "$MON_DIR/$SCRIPT" "$ARG1" "$ARG2" >/dev/null 2>&1 &
+  else
+    lua "$MON_DIR/$SCRIPT" "$ARG1" "$ARG2" >/dev/null 2>&1 &
+  fi
+}
+
+UDP_TARGET_FILE="$MON_DIR/udp_target"
+if [ -f "$UDP_TARGET_FILE" ]; then
+  read UDP_HOST UDP_TPORT UDP_CPORT < "$UDP_TARGET_FILE" 2>/dev/null
+  if [ -n "$UDP_HOST" ] && [ -n "$UDP_TPORT" ] && [ -n "$UDP_CPORT" ]; then
+    ensure_daemon agent.lua /tmp/router-monitor-agent.pid "$UDP_HOST" "$UDP_TPORT"
+    ensure_daemon capture_udp.lua /tmp/router-monitor-capture.pid "$UDP_HOST" "$UDP_CPORT"
+  fi
+fi
+
 exit 0

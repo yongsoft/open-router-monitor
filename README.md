@@ -1,6 +1,6 @@
 # RouterMonitor
 
-A local-first household network monitor for rooted Xiaomi routers. RouterMonitor collects device presence, traffic volume, DNS queries, site visits, system health, and router errors in real time, streams them to a Mac over SSH, and turns them into a clean, searchable behavior timeline in a local web dashboard.
+A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
 
 No cloud services. No account required. Everything stays on your LAN and your computer.
 
@@ -8,6 +8,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 
 ## Features
 
+- **UDP push transport** — the router actively sends telemetry to `Mac-IP:8789` and filtered packet metadata to `Mac-IP:8790`. SSH is only needed once for setup; after that the router daemons keep running and push independently.
 - **Unified sliding time window** — one global control (presets + slider + calendar day mode) drives every panel: router CPU/memory, online devices, traffic charts, site sessions, and device rankings.
 - **Router health** — CPU and memory curves, load average, uptime, and deduplicated system errors from the router log.
 - **Online devices** — presence history and device ranking by traffic in the selected window.
@@ -45,21 +46,22 @@ Other devices can be added by implementing the same wire protocol — see [docs/
 ## Architecture
 
 ```text
-┌──────────────────────────── Xiaomi router (root SSH) ────────────────────────────┐
+┌──────────────────────────── Xiaomi router (daemons, root) ────────────────────────┐
 │                                                                                    │
-│  agent.lua  ── NDJSON over SSH stdout ──┐   devices, traffic counters,            │
-│                                         │   DNS queries, CPU/memory, syslog       │
-│  capture.sh / tcpdump ── pcap over SSH ─┤   TLS SNI, HTTP Host, TCP SYN           │
-│                                         │                                         │
-│  /data/router-monitor/init.sh ── persistent boot setup: SSH key,                  │
-│                                    DNS logging, NSS offload off, iptables/ipset    │
-└─────────────────────────────────────────┼──────────────────────────────────────────┘
-                                          │ SSH (key auth)
+│  agent.lua  ── UDP / 8789 ──┐  devices, traffic counters, DNS queries,             │
+│                             │  CPU/memory, syslog, capture heartbeat               │
+│  capture_udp.lua / tcpdump ─┴─ UDP / 8790 ── filtered pcap datagrams (SNI/HTTP/SYN)│
+│                                                                                    │
+│  /data/router-monitor/init.sh ── persistent boot setup + cron watchdog:            │
+│                                   SSH key, DNS logging, NSS offload off,            │
+│                                   starts agent.lua & capture_udp.lua daemons        │
+└────────────────────────────────────────────────────────────────────────────────────┘
+                                          │ UDP datagrams (router → Mac)
                                           ▼
 ┌──────────────────────────── Mac (RouterMonitor) ───────────────────────────────────┐
 │  collector.py                                                                      │
-│   ├─ SSH agent stream → normalize → SQLite (data/monitor.db)                       │
-│   ├─ SSH pcap stream  → parse SNI/HTTP/TCP → site_sessions                         │
+│   ├─ UDP :8789 telemetry → normalize → SQLite (data/monitor.db)                    │
+│   ├─ UDP :8790 pcap datagrams → parse SNI/HTTP/TCP → site_sessions                 │
 │   ├─ device enrichment (OUI vendor + type inference + aliases)                     │
 │   ├─ hourly compaction + retention pruning                                         │
 │   └─ local HTTP server + JSON API → http://127.0.0.1:8788                          │
@@ -68,6 +70,8 @@ Other devices can be added by implementing the same wire protocol — see [docs/
 │  report.py       — daily behavior report from SQLite                               │
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+SSH is used only during `scripts/xiaomi_init.py` to upload the router scripts and write the UDP target file; the running collector does not open any SSH connection.
 
 ## Requirements
 
@@ -113,8 +117,8 @@ The script asks for your Xiaomi router admin account and password (default usern
 2. Checks the detected model and firmware and confirms support.
 3. Connects to the router over SSH (generating `secrets/router_monitor_rsa` if needed).
 4. Uploads `router/agent.lua`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`.
-5. Runs the persistent router setup (SSH key login, DNS query logging, NSS offload disabled, cron/firewall boot hooks).
-6. Writes `config.json` and downloads the MAC OUI database into `data/oui.txt` (optional).
+5. Writes `/data/router-monitor/udp_target` with this computer's LAN IP and UDP ports, runs the persistent router setup (SSH key login, DNS query logging, NSS offload disabled, cron/firewall boot hooks), and starts the UDP telemetry/capture daemons.
+6. Writes `config.json` (UDP listener on your LAN IP, ports 8789/8790) and downloads the MAC OUI database into `data/oui.txt` (optional).
 7. On macOS, installs and starts a launchd service `com.routermonitor`.
 8. Opens the dashboard at **http://127.0.0.1:8788**.
 
@@ -126,6 +130,10 @@ Useful options:
 --password ...              Router web admin password (otherwise prompted)
 --root-password ...         Router root SSH password if key auth is not yet installed
 --http-port 8788            Local dashboard port
+--transport udp|ssh         Router-to-Mac transport, default udp
+--udp-host 10.1.1.7         This computer's LAN IP (auto-detected)
+--udp-telemetry-port 8789   UDP port for NDJSON telemetry
+--udp-capture-port 8790     UDP port for pcap datagrams
 --xmir-patcher PATH         Run xmir-patcher to enable SSH when port 22 is closed
 --check-only                Only log in, detect model/firmware, print support status
 --skip-router-deploy        Configure local side only
@@ -177,6 +185,12 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 | `http_host` | `127.0.0.1` | `ROUTERMONITOR_HTTP_HOST` |
 | `http_port` | `8788` | `ROUTERMONITOR_HTTP_PORT` |
 | `data_dir` | `data` | `ROUTERMONITOR_DATA_DIR` |
+| `transport` | `udp` | `ROUTERMONITOR_TRANSPORT` |
+| `udp_bind_host` | `0.0.0.0` (init sets LAN IP) | `ROUTERMONITOR_UDP_BIND_HOST` |
+| `udp_telemetry_port` | `8789` | `ROUTERMONITOR_UDP_TELEMETRY_PORT` |
+| `udp_capture_port` | `8790` | `ROUTERMONITOR_UDP_CAPTURE_PORT` |
+
+The router pushes UDP packets to your Mac's LAN IP. If your Mac's IP changes, re-run `scripts/xiaomi_init.py` (or update `/data/router-monitor/udp_target` on the router). On macOS, allow incoming UDP for Python on ports 8789/8790 if the firewall prompts; the initializer binds the collector to your detected LAN IP. UDP is best-effort: occasional metadata loss is possible, though loss on a normal LAN is negligible. The legacy SSH stream transport remains available by setting `"transport": "ssh"`.
 
 Secrets, data, logs and the local virtualenv are ignored by git.
 
@@ -226,9 +240,10 @@ RouterMonitor observes network metadata for devices on your LAN. Use it only on 
 ├── web/
 │   └── index.html            # Dashboard (vanilla HTML/CSS/JS, dark + light)
 ├── router/
-│   ├── agent.lua             # Router-side NDJSON telemetry agent
-│   ├── capture.sh            # tcpdump capture wrapper with single-instance guard
-│   └── init.sh               # Persistent router setup (SSH, DNS logs, NSS off, cron)
+│   ├── agent.lua             # Router-side NDJSON telemetry agent (UDP push or stdout)
+│   ├── capture_udp.lua       # tcpdump → pcap datagrams over UDP to Mac
+│   ├── capture.sh            # Legacy tcpdump stream wrapper for SSH mode
+│   └── init.sh               # Persistent router setup + daemon/cron watchdog
 ├── scripts/
 │   ├── xiaomi_init.py        # Xiaomi router check + deploy + local service setup
 │   └── update_oui.py         # Download/update MAC OUI vendor database

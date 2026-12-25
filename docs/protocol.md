@@ -13,19 +13,23 @@ This document defines those interfaces so other router agents or alternate colle
 
 ## 1. Transport and session model
 
-The Mac collector opens two independent SSH streams to the router (`root@<router>`):
+RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transport. A one-time SSH session is used by `scripts/xiaomi_init.py` for uploading files and writing `/data/router-monitor/udp_target`; the running Mac collector opens **no SSH connections**.
 
-| Stream | Router command | Content |
-| --- | --- | --- |
-| Telemetry | `lua /data/router-monitor/agent.lua` | UTF-8 NDJSON, one JSON object per line on stdout |
-| Capture | `/data/router-monitor/capture.sh` | binary libpcap stream (`tcpdump ... -U -w -`) |
+| Stream | Router process | UDP target | Content |
+| --- | --- | --- | --- |
+| Telemetry | `lua /data/router-monitor/agent.lua <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | One UTF-8 JSON object per UDP datagram (terminated with `\n`) |
+| Capture | `lua /data/router-monitor/capture_udp.lua <mac-ip> <capture-port>` | Mac LAN IP, default `8790` | One pcap datagram per packet: 24-byte pcap global header + 16-byte record header + packet bytes |
 
-- Both streams are long-lived and reconnect automatically with a 3-second backoff.
-- The telemetry stream writes with line buffering; a broken pipe causes the agent to exit cleanly.
-- The capture stream is a classic libpcap file stream written to stdout: 24-byte global header followed by packet records `(ts_sec, ts_usec, incl_len, orig_len, packet bytes)`. Tested tcpdump writes microsecond little-endian pcap (`0xa1b2c3d4`); the collector also handles nanosecond and swapped-endian headers.
-- Router timestamps are Unix seconds from the router clock (synchronized with NTP).
+Router-side daemons:
 
----
+- `/data/router-monitor/udp_target` contains `<mac-ip> <telemetry-port> <capture-port>`.
+- `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua` and `capture_udp.lua` when the target file exists and the processes are missing or have stale target arguments.
+- `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid`; `capture_udp.lua` writes `/tmp/router-monitor-capture.pid`. Both kill a previous matching instance before starting.
+- The Mac collector binds UDP sockets to the configured bind host (usually the Mac LAN IP) and drops datagrams whose source address is not the configured router IP.
+- UDP is best-effort; there is no acknowledgement/retransmission. Sequence numbers are not included. Packet loss on a typical home LAN is expected to be negligible.
+- Legacy SSH stream mode (`transport: "ssh"`) is still supported by the collector and `agent.lua`/`capture.sh` when started manually over SSH; in that mode telemetry is written to stdout and capture is a continuous pcap stream.
+
+Timestamps are Unix seconds from the router clock (synchronized with NTP).
 
 ## 2. Telemetry stream (NDJSON)
 
@@ -183,7 +187,7 @@ Error/warn lines filtered incrementally from `/tmp/messages` (syslog-ng). Noisy 
 
 ## 3. Packet capture stream
 
-`capture.sh` runs tcpdump with a single-instance PID guard (`/tmp/router-monitor-capture.pid`) and this BPF filter:
+`capture_udp.lua` runs tcpdump (`-i br-lan -nn -s 2048 -U -w -`) with a single-instance PID guard (`/tmp/router-monitor-capture.pid`) and this BPF filter:
 
 ```text
 ((tcp port 443 and tcp[((tcp[12:1] & 0xf0) >> 2):2] = 0x1603)
@@ -199,7 +203,7 @@ Error/warn lines filtered incrementally from `/tmp/messages` (syslog-ng). Noisy 
  or (tcp[tcpflags] & (tcp-syn|tcp-ack) = tcp-syn))
 ```
 
-This keeps capture volume low (TLS ClientHello packets, first HTTP request packets, and TCP SYNs) while never storing raw packet payloads on the Mac.
+This keeps capture volume low (TLS ClientHello packets, first HTTP request packets, and TCP SYNs) while never storing raw packet payloads on the Mac. The router forwards each captured record as a UDP datagram: the 24-byte pcap global header received from tcpdump, followed by the 16-byte record header `(ts_sec, ts_usec, incl_len, orig_len)` and `incl_len` packet bytes. The Mac parses each datagram independently using the same packet parser as the legacy stream mode.
 
 The Mac-side parser (`collector.py`) emits normalized `visit` events with these fields:
 
@@ -490,9 +494,11 @@ Update device metadata. Body:
 | File | Role |
 | --- | --- |
 | `agent.lua` | Lua 5.1 telemetry agent (uses `cjson`, `socket`, `posix`); PID guard `/tmp/router-monitor-agent.pid`; emits NDJSON to stdout |
-| `capture.sh` | Single-instance tcpdump wrapper with the BPF filter; PID guard `/tmp/router-monitor-capture.pid` |
-| `init.sh` | Idempotent persistent boot setup, also run from firewall include and cron every minute |
+| `capture_udp.lua` | Spawns tcpdump with the BPF filter, reads pcap records, sends one UDP datagram per packet to the Mac; PID guard `/tmp/router-monitor-capture.pid` |
+| `capture.sh` | Legacy single-instance tcpdump wrapper for SSH stream mode |
+| `init.sh` | Idempotent persistent boot setup, UDP daemon watchdog, also run from firewall include and cron every minute |
 | `authorized_keys` | Public key copied to `/etc/dropbear/authorized_keys` by `init.sh` |
+| `udp_target` | `<mac-ip> <telemetry-port> <capture-port>` written by the initializer |
 
 `init.sh` responsibilities on stock Xiaomi AX3000 firmware:
 

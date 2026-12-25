@@ -166,6 +166,19 @@ def print_device_info(info: dict[str, Any], login: dict[str, Any]) -> None:
     print("")
 
 
+def detect_local_ip(router_host: str) -> str | None:
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect((router_host, 9))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith(IGNORED_LOCAL_IP_HINTS):
+            return ip
+    except OSError:
+        pass
+    return None
+
+
 def port_open(host: str, port: int, timeout: float = 2.5) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -277,9 +290,15 @@ def maybe_enable_ssh_with_xmir(host: str, password: str, xmir_dir: str | None) -
     return port_open(host, 22)
 
 
-def deploy_router_files(client: Any, pubkey: str, install_dir: str = "/data/router-monitor") -> None:
+def deploy_router_files(
+    client: Any,
+    pubkey: str,
+    install_dir: str = "/data/router-monitor",
+    transport: str = "udp",
+    udp_target: str | None = None,
+) -> None:
     router_dir = ROOT / "router"
-    required = ["agent.lua", "capture.sh", "init.sh"]
+    required = ["agent.lua", "capture.sh", "capture_udp.lua", "init.sh"]
     for name in required:
         if not (router_dir / name).exists():
             raise XiaomiError(f"Missing router support file: {router_dir / name}")
@@ -287,18 +306,30 @@ def deploy_router_files(client: Any, pubkey: str, install_dir: str = "/data/rout
         (f"{install_dir}/authorized_keys", (pubkey.strip() + "\n").encode("utf-8"), "0600"),
         (f"{install_dir}/agent.lua", (router_dir / "agent.lua").read_bytes(), "0644"),
         (f"{install_dir}/capture.sh", (router_dir / "capture.sh").read_bytes(), "0755"),
+        (f"{install_dir}/capture_udp.lua", (router_dir / "capture_udp.lua").read_bytes(), "0644"),
         (f"{install_dir}/init.sh", (router_dir / "init.sh").read_bytes(), "0755"),
     ]
+    if transport == "udp" and udp_target:
+        files.append((f"{install_dir}/udp_target", (udp_target.strip() + "\n").encode("utf-8"), "0644"))
     for remote_path, content, mode in files:
         upload_file(client, remote_path, content, mode)
         print(f"  uploaded {remote_path}")
+    if transport != "udp":
+        run_remote(client, f"rm -f {install_dir}/udp_target")
     code, out, err = run_remote(client, f"sh {install_dir}/init.sh; sleep 2; echo INIT_DONE", timeout=40)
     if code != 0:
         raise XiaomiError(f"Router initialization failed: {err.strip() or out.strip()}")
     print(f"  router init: {out.strip()}")
 
 
-def write_config(host: str, http_port: int) -> Path:
+def write_config(
+    host: str,
+    http_port: int,
+    transport: str = "udp",
+    udp_bind_host: str = "0.0.0.0",
+    udp_telemetry_port: int = 8789,
+    udp_capture_port: int = 8790,
+) -> Path:
     config_path = ROOT / "config.json"
     config = {
         "host": host,
@@ -308,6 +339,10 @@ def write_config(host: str, http_port: int) -> Path:
         "http_host": "127.0.0.1",
         "http_port": http_port,
         "data_dir": "data",
+        "transport": transport,
+        "udp_bind_host": udp_bind_host,
+        "udp_telemetry_port": udp_telemetry_port,
+        "udp_capture_port": udp_capture_port,
     }
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return config_path
@@ -373,6 +408,10 @@ def main() -> None:
     parser.add_argument("--password", default=None, help="Xiaomi router web admin password")
     parser.add_argument("--root-password", default=None, help="SSH password for router root user (default: prompt, fallback 'root')")
     parser.add_argument("--http-port", type=int, default=8788)
+    parser.add_argument("--transport", choices=["udp", "ssh"], default="udp", help="Router-to-Mac transport (default: udp)")
+    parser.add_argument("--udp-host", default=None, help="This computer's LAN IP that the router sends UDP to (auto-detected)")
+    parser.add_argument("--udp-telemetry-port", type=int, default=8789)
+    parser.add_argument("--udp-capture-port", type=int, default=8790)
     parser.add_argument("--xmir-patcher", default=None, help="Optional path to xmir-patcher for enabling SSH")
     parser.add_argument("--check-only", action="store_true", help="Only verify login and device support")
     parser.add_argument("--force", action="store_true", help="Continue even if the model is not in the supported list")
@@ -438,10 +477,18 @@ def main() -> None:
             client = ssh_connect(host, 22, "root", key_path, root_password)
         else:
             raise
+    udp_host = args.udp_host or detect_local_ip(host)
+    if args.transport == "udp" and not udp_host:
+        if sys.stdin.isatty():
+            udp_host = input("This computer's LAN IP for router UDP delivery: ").strip()
+        if not udp_host:
+            raise SystemExit("Could not determine the local LAN IP; pass --udp-host <mac-ip>.")
+    udp_target = f"{udp_host} {args.udp_telemetry_port} {args.udp_capture_port}" if args.transport == "udp" else None
+
     try:
         if not args.skip_router_deploy:
             print("Deploying RouterMonitor router components ...")
-            deploy_router_files(client, pubkey)
+            deploy_router_files(client, pubkey, transport=args.transport, udp_target=udp_target)
             client.close()
             print("Verifying key-based SSH login ...")
             client = ssh_connect(host, 22, "root", key_path, None)
@@ -455,7 +502,17 @@ def main() -> None:
         except Exception:
             pass
 
-    write_config(host, args.http_port)
+    bind_host = udp_host if args.transport == "udp" and udp_host else "0.0.0.0"
+    write_config(
+        host,
+        args.http_port,
+        transport=args.transport,
+        udp_bind_host=bind_host,
+        udp_telemetry_port=args.udp_telemetry_port,
+        udp_capture_port=args.udp_capture_port,
+    )
+    if args.transport == "udp":
+        print(f"UDP target: {udp_target} (router -> this computer)")
     try:
         update_oui(DEFAULT_URL, force=args.update_oui)
     except Exception as exc:

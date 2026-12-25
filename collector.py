@@ -1101,6 +1101,104 @@ def capture_stream_loop() -> None:
         STOP.wait(3)
 
 
+def parse_pcap_datagram(data: bytes) -> tuple[str, dict[str, Any]] | None:
+    if len(data) < 40:
+        return None
+    magic = struct.unpack_from("<I", data, 0)[0]
+    if magic in (0xA1B2C3D4, 0xA1B23C4D):
+        endian = "<"
+    elif magic in (0xD4C3B2A1, 0x4D3CB2A1):
+        endian = ">"
+    else:
+        return None
+    try:
+        ts_sec, ts_frac, incl_len, orig_len = struct.unpack_from(endian + "IIII", data, 24)
+    except Exception:
+        return None
+    if incl_len <= 0 or incl_len > 200000 or 40 + incl_len > len(data):
+        return None
+    pkt = data[40:40 + incl_len]
+    return parse_packet(pkt, int(ts_sec))
+
+
+def _open_udp_socket(host: str, port: int) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+    except OSError:
+        pass
+    sock.bind((host, port))
+    sock.settimeout(1.0)
+    return sock
+
+
+def udp_telemetry_loop() -> None:
+    sock = _open_udp_socket(settings.UDP_BIND_HOST, settings.UDP_TELEMETRY_PORT)
+    log(f"udp telemetry listening on {settings.UDP_BIND_HOST}:{settings.UDP_TELEMETRY_PORT}")
+    last_seen = 0.0
+    try:
+        while not STOP.is_set():
+            try:
+                data, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                if last_seen and time.time() - last_seen > 20:
+                    with STATE_LOCK:
+                        STATE["status"]["agent"] = False
+                        STATE["status"]["capture"] = False
+                continue
+            except OSError:
+                break
+            if addr[0] != ROUTER_IP:
+                continue
+            now = time.time()
+            last_seen = now
+            with STATE_LOCK:
+                STATE["status"]["agent"] = True
+                STATE["status"]["agent_ts"] = now
+            for raw in data.splitlines():
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+                if ev.get("t") == "ping":
+                    alive = bool(ev.get("capture"))
+                    with STATE_LOCK:
+                        STATE["status"]["capture"] = alive
+                        STATE["status"]["capture_ts"] = now if alive else STATE["status"].get("capture_ts", 0)
+                EVENT_QUEUE.put(("agent", ev))
+    finally:
+        sock.close()
+        with STATE_LOCK:
+            STATE["status"]["agent"] = False
+
+
+def udp_capture_loop() -> None:
+    sock = _open_udp_socket(settings.UDP_BIND_HOST, settings.UDP_CAPTURE_PORT)
+    log(f"udp capture listening on {settings.UDP_BIND_HOST}:{settings.UDP_CAPTURE_PORT}")
+    try:
+        while not STOP.is_set():
+            try:
+                data, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if addr[0] != ROUTER_IP:
+                continue
+            now = time.time()
+            with STATE_LOCK:
+                STATE["status"]["capture_ts"] = now
+            parsed = parse_pcap_datagram(data)
+            if parsed:
+                EVENT_QUEUE.put(parsed)
+    finally:
+        sock.close()
+
+
 def consumer_loop() -> None:
     while not STOP.is_set():
         try:
@@ -2147,20 +2245,28 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
-    log(f"router-monitor starting, db={DB_PATH}")
+    log(f"router-monitor starting, db={DB_PATH}, transport={settings.TRANSPORT}")
     try:
         migrate_visits()
         run_compaction()
     except Exception:
         log("startup migration/compaction error: " + traceback.format_exc().splitlines()[-1])
     backfill_traffic_10s()
-    threads = [
-        threading.Thread(target=agent_stream_loop, name="agent", daemon=True),
-        threading.Thread(target=capture_stream_loop, name="capture", daemon=True),
+    if settings.TRANSPORT == "ssh":
+        threads = [
+            threading.Thread(target=agent_stream_loop, name="agent", daemon=True),
+            threading.Thread(target=capture_stream_loop, name="capture", daemon=True),
+        ]
+    else:
+        threads = [
+            threading.Thread(target=udp_telemetry_loop, name="agent", daemon=True),
+            threading.Thread(target=udp_capture_loop, name="capture", daemon=True),
+        ]
+    threads.extend([
         threading.Thread(target=consumer_loop, name="consumer", daemon=True),
         threading.Thread(target=presence_loop, name="presence", daemon=True),
         threading.Thread(target=compaction_loop, name="compaction", daemon=True),
-    ]
+    ])
     for t in threads:
         t.start()
     server = ThreadingHTTPServer((HTTP_HOST, HTTP_PORT), Handler)

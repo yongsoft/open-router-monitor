@@ -15,6 +15,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "http_host": "127.0.0.1",
     "http_port": 8788,
     "data_dir": "data",
+    "transport": "udp",
+    "udp_bind_host": "0.0.0.0",
+    "udp_telemetry_port": 8789,
+    "udp_capture_port": 8790,
 }
 
 
@@ -36,12 +40,16 @@ def load_config() -> dict[str, Any]:
         "ROUTERMONITOR_HTTP_HOST": "http_host",
         "ROUTERMONITOR_HTTP_PORT": "http_port",
         "ROUTERMONITOR_DATA_DIR": "data_dir",
+        "ROUTERMONITOR_TRANSPORT": "transport",
+        "ROUTERMONITOR_UDP_BIND_HOST": "udp_bind_host",
+        "ROUTERMONITOR_UDP_TELEMETRY_PORT": "udp_telemetry_port",
+        "ROUTERMONITOR_UDP_CAPTURE_PORT": "udp_capture_port",
     }
     for env_key, cfg_key in env_map.items():
         value = os.environ.get(env_key)
         if value:
             config[cfg_key] = value
-    for key in ("ssh_port", "http_port"):
+    for key in ("ssh_port", "http_port", "udp_telemetry_port", "udp_capture_port"):
         try:
             config[key] = int(config[key])
         except Exception:
@@ -67,3 +75,7 @@ ROUTER_PORT = int(CONFIG["ssh_port"])
 ROUTER_USER = str(CONFIG["ssh_user"])
 HTTP_HOST = str(CONFIG["http_host"])
 HTTP_PORT = int(CONFIG["http_port"])
+TRANSPORT = str(CONFIG.get("transport") or "udp").lower()
+UDP_BIND_HOST = str(CONFIG.get("udp_bind_host") or "0.0.0.0")
+UDP_TELEMETRY_PORT = int(CONFIG.get("udp_telemetry_port") or 8789)
+UDP_CAPTURE_PORT = int(CONFIG.get("udp_capture_port") or 8790)
