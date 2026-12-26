@@ -1458,7 +1458,7 @@
 
       <section class="card errors-card">
         <div class="card-head">
-          <div class="card-title" data-i18n="systemErrors">系统异常</div>
+          <div class="card-title" data-i18n="rebootHistory">重启记录</div>
           <div class="card-sub" id="errorCount">--</div>
         </div>
         <div class="errors-list" id="errorsList"></div>
@@ -1586,6 +1586,11 @@
           "downloadLabel": "下载",
           "uploadLabel": "上传",
           "systemErrors": "系统异常",
+          "rebootHistory": "重启记录",
+          "rebootCount": "已记录 {n} 次",
+          "rebootCurrent": "当前已运行 {v}",
+          "noReboots": "暂无重启记录",
+          "rebootEvent": "路由器重启 / 开机",
           "deviceDialogTitle": "设备",
           "siteDialogTitle": "站点",
           "close": "关闭",
@@ -1740,6 +1745,11 @@
           "downloadLabel": "Download",
           "uploadLabel": "Upload",
           "systemErrors": "System errors",
+          "rebootHistory": "Router reboots",
+          "rebootCount": "{n} recorded",
+          "rebootCurrent": "Up {v}",
+          "noReboots": "No reboots recorded",
+          "rebootEvent": "Router restarted",
           "deviceDialogTitle": "Device",
           "siteDialogTitle": "Site",
           "close": "Close",
@@ -2841,26 +2851,26 @@
         if (ev.target === ev.currentTarget) ev.currentTarget.close();
       });
 
-      function renderErrors(d) {
-        const errors = d.errors || [];
-        const errCount = errors.filter((e) => e.level === "error").length;
-        const warnCount = errors.filter((e) => e.level !== "error").length;
-        document.getElementById("errorCount").textContent = errors.length ? t("errorsCount", { e: errCount, w: warnCount }) : t("noIssues");
+      function renderReboots(d) {
+        const reboots = d.reboots || [];
+        const uptimeVal = d.router && typeof d.router.uptime === "number" ? d.router.uptime : null;
+        const currentText = uptimeVal !== null ? t("rebootCurrent", { v: fmtDuration(uptimeVal) }) : "";
+        const countText = reboots.length ? t("rebootCount", { n: reboots.length }) : t("noReboots");
+        document.getElementById("errorCount").textContent = currentText ? `${countText} · ${currentText}` : countText;
         const el = document.getElementById("errorsList");
-        if (!errors.length) {
-          el.innerHTML = `<div class="empty">${escapeHtml(t("routerHealthy"))}</div>`;
+        if (!reboots.length) {
+          el.innerHTML = `<div class="empty">${escapeHtml(t("noReboots"))}</div>`;
           return;
         }
         el.innerHTML = "";
-        for (const item of errors) {
+        for (const item of reboots) {
           const row = document.createElement("div");
           row.className = "err-row";
-          const level = item.level === "error" ? "error" : "warn";
           row.innerHTML = `
-            <span class="err-badge ${level}">${level === "error" ? "ERROR" : "WARN"}</span>
+            <span class="err-badge warn">BOOT</span>
             <div class="err-main">
-              <div class="err-message">${escapeHtml(item.message)}</div>
-              <div class="err-meta">${fmtTime(item.last_ts, true)} · ${escapeHtml(item.source)}${item.hits > 1 ? escapeHtml(t("errorTimes", { n: item.hits })) : ""}</div>
+              <div class="err-message">${escapeHtml(t("rebootEvent"))}</div>
+              <div class="err-meta">${fmtTime(item.boot_ts, true)}</div>
             </div>
           `;
           el.appendChild(row);
@@ -2889,7 +2899,7 @@
         renderDevices(d);
         renderWindowSummary(d);
         renderActivity(d);
-        renderErrors(d);
+        renderReboots(d);
         drawCharts();
       }
 

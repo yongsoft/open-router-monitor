@@ -207,6 +207,12 @@ def open_db() -> sqlite3.Connection:
           message TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_errors_last ON sys_errors(last_ts);
+        CREATE TABLE IF NOT EXISTS router_reboots (
+          boot_ts INTEGER PRIMARY KEY,
+          detected_ts INTEGER,
+          boot_id TEXT,
+          uptime REAL
+        );
         CREATE TABLE IF NOT EXISTS online_minute (
           minute INTEGER PRIMARY KEY,
           count INTEGER
@@ -865,8 +871,47 @@ def record_visit(ev: dict[str, Any]) -> None:
             DB.commit()
 
 
+def _insert_reboot_locked(boot_ts: int, detected_ts: int, boot_id: str, uptime: float) -> None:
+    row = DB.execute(
+        "SELECT boot_ts FROM router_reboots WHERE boot_ts BETWEEN ? AND ? ORDER BY ABS(boot_ts - ?) LIMIT 1",
+        (boot_ts - 60, boot_ts + 60, boot_ts),
+    ).fetchone()
+    if row:
+        DB.execute(
+            "UPDATE router_reboots SET detected_ts=MIN(detected_ts, ?), "
+            "boot_id=CASE WHEN ? != '' THEN ? ELSE boot_id END, "
+            "uptime=CASE WHEN uptime IS NULL OR uptime <= 0 THEN ? ELSE uptime END WHERE boot_ts=?",
+            (detected_ts, boot_id, boot_id, uptime, row["boot_ts"]),
+        )
+    else:
+        DB.execute(
+            "INSERT INTO router_reboots (boot_ts, detected_ts, boot_id, uptime) VALUES (?,?,?,?)",
+            (boot_ts, detected_ts, boot_id, uptime),
+        )
+
+
+def backfill_reboots() -> None:
+    if get_meta("reboots_backfilled") == "1":
+        return
+    with DB_LOCK:
+        rows = DB.execute(
+            "SELECT ts, uptime FROM system_metrics WHERE uptime IS NOT NULL ORDER BY ts ASC"
+        ).fetchall()
+        prev_up = None
+        for r in rows:
+            up = float(r["uptime"] or 0)
+            if prev_up is not None and up + 30 < prev_up:
+                boot_ts = int(round(int(r["ts"]) - up))
+                _insert_reboot_locked(boot_ts, int(r["ts"]), "", up)
+            prev_up = up
+        set_meta("reboots_backfilled", "1")
+        DB.commit()
+
+
 def record_system(ev: dict[str, Any]) -> None:
     ts = int(ev.get("ts") or time.time())
+    boot_id = str(ev.get("boot_id") or "")
+    uptime_val = float(ev.get("uptime") or 0)
     with DB_LOCK:
         DB.execute(
             "INSERT INTO system_metrics (ts, cpu, mem_pct, mem_used_kb, mem_total_kb, mem_avail_kb, mem_free_kb, load1, load5, load15, uptime) "
@@ -885,9 +930,23 @@ def record_system(ev: dict[str, Any]) -> None:
                 float(ev.get("load1") or 0),
                 float(ev.get("load5") or 0),
                 float(ev.get("load15") or 0),
-                float(ev.get("uptime") or 0),
+                uptime_val,
             ),
         )
+        prev_boot = get_meta("router_boot_id") or ""
+        prev_uptime_raw = get_meta("router_uptime")
+        prev_uptime = float(prev_uptime_raw) if prev_uptime_raw is not None else None
+        is_reboot = False
+        if boot_id:
+            if not prev_boot or prev_boot != boot_id:
+                is_reboot = True
+        elif prev_uptime is not None and uptime_val + 30 < prev_uptime:
+            is_reboot = True
+        if is_reboot and uptime_val >= 0:
+            _insert_reboot_locked(int(round(ts - uptime_val)), ts, boot_id, uptime_val)
+        if boot_id:
+            set_meta("router_boot_id", boot_id)
+        set_meta("router_uptime", str(int(uptime_val)))
         DB.commit()
     with STATE_LOCK:
         STATE["status"]["metrics_ts"] = time.time()
@@ -950,6 +1009,7 @@ def presence_loop() -> None:
                     DB.execute("DELETE FROM site_traffic_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM flow_domains WHERE ts < ?", (now - 86400,))
                     DB.execute("DELETE FROM ip_services WHERE ts < ?", (now - 30 * 86400,))
+                    DB.execute("DELETE FROM router_reboots WHERE boot_ts < ?", (now - 365 * 86400,))
                     DB.execute("DELETE FROM dns_hourly WHERE hour_ts < ?", ((now - 90 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM site_sessions WHERE end_ts < ?", (now - 90 * 86400,))
                     DB.execute("DELETE FROM sys_errors WHERE last_ts < ?", (now - 30 * 86400,))
@@ -2219,6 +2279,9 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         err_rows = DB.execute(
             "SELECT * FROM sys_errors ORDER BY last_ts DESC, id DESC LIMIT 60"
         ).fetchall()
+        reboot_rows = DB.execute(
+            "SELECT boot_ts, detected_ts, boot_id, uptime FROM router_reboots ORDER BY boot_ts DESC LIMIT 30"
+        ).fetchall()
         latest_sys = DB.execute("SELECT * FROM system_metrics ORDER BY ts DESC LIMIT 1").fetchone()
 
     with STATE_LOCK:
@@ -2336,6 +2399,7 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
             "load5": latest_sys["load5"],
             "load15": latest_sys["load15"],
             "uptime": latest_sys["uptime"],
+            "boot_ts": int(round(latest_sys["ts"] - latest_sys["uptime"])) if latest_sys["uptime"] is not None else None,
         }
     with STATE_LOCK:
         status = dict(STATE["status"])
@@ -2379,6 +2443,14 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
             {"domain": r["service"] or "未知目标", "hits": r["hits"] or 0, "category": enrich.category_for_service(r["service"])}
             for r in top_rows
             if not _is_ip_literal(r["service"])
+        ],
+        "reboots": [
+            {
+                "boot_ts": int(r["boot_ts"]),
+                "detected_ts": int(r["detected_ts"] or r["boot_ts"]),
+                "uptime": round(float(r["uptime"] or 0), 1),
+            }
+            for r in reboot_rows
         ],
         "errors": [
             {
@@ -2538,6 +2610,7 @@ def main() -> None:
     except Exception:
         log("startup migration/compaction error: " + traceback.format_exc().splitlines()[-1])
     backfill_traffic_10s()
+    backfill_reboots()
     with DB_LOCK:
         existing_domains = {
             r["ip"]: r["domain"] for r in DB.execute("SELECT ip, domain FROM ip_domains").fetchall()

@@ -163,7 +163,8 @@ Router health snapshot, emitted every 2 seconds.
 
 - `cpu` is aggregate utilization percentage computed from `/proc/stat` deltas (100 × (1 − idle_delta / total_delta), idle includes iowait).
 - Memory used is `MemTotal − MemAvailable` (fallback `MemFree + Buffers + Cached`).
-- All fields are numeric; `cores` is the CPU count detected from `/proc/stat`.
+- All fields are numeric except `boot_id`; `cores` is the CPU count detected from `/proc/stat`.
+- `boot_id` is the value of `/proc/sys/kernel/random/boot_id` read by the agent. The collector uses it to detect router reboots exactly (even if the collector was offline during the reboot) and falls back to an uptime drop >30 s when `boot_id` is absent.
 
 ### 2.7 `syslog`
 
@@ -345,6 +346,8 @@ Raw high-frequency tables:
 
 `traffic_day_payload`, `traffic_series_payload`, and `downsample_metrics` transparently combine hourly aggregates with the still-raw current hour (and raw 10s/2s data for windows ≤ 2 hours).
 
+Router reboot detection: on startup the collector backfills `router_reboots` from historical `system_metrics` by finding uptime drops, then records new boots from `sys.boot_id` changes (or uptime-drop fallback). Reboot history is retained for 365 days.
+
 ---
 
 ## 6. HTTP API
@@ -447,7 +450,8 @@ Notes:
 - `devices` contains all devices active in the selected window: currently online, or with non-zero window traffic, site visits, or recorded online minutes. Inactive devices are omitted; each device reports `online` separately. The list is sorted by `window_down + window_up` descending, then online, then current rate.
 - `sessions` are sorted ongoing-first then latest activity descending, returned up to 2000 rows. The dashboard groups sessions by service into compact rows, ranks those rows by `site_traffic` total descending, and draws each session segment as a separate bar on the shared time axis.
 - `site_traffic` maps each service to `{up, down, total}` attributed traffic. When the flow agent has data in the window, values start from conntrack per-flow byte deltas attributed to services using exact client-port TLS SNI/HTTP mappings, destination-IP service mappings from recent site sessions, and DNS IP/domain mappings. Unmatched flow traffic (per device, per direction) is then blended with the time-overlap split: the residual between the time-overlap total and the flow-attributed total is distributed across concurrently active site sessions in proportion to their time-split shares, so only periods with no active site sessions remain unattributed. If no flow data is available, the collector falls back entirely to the time-overlap split. Attributed values are normalised against the window traffic totals; a synthetic `__other__` entry holds the remaining traffic (traffic from buckets with no active sessions or accounting differences), and the sum of all `site_traffic` entries equals the selected window traffic total exactly. The dashboard renders `__other__` as a non-clickable "Unattributed traffic" row.
-- `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`.
+- `sys_errors` deduplicates identical `source` + `message` within 6 hours by incrementing `hits` and updating `last_ts`. It is retained for diagnostics but is no longer shown in the dashboard.
+- `reboots` lists recent detected router boots (newest first, up to 30): `boot_ts` is the estimated boot timestamp (`sys.ts - uptime`), `detected_ts` is when it was observed, `uptime` is the observed uptime at detection. `router.boot_ts` is the current boot timestamp. The dashboard panel is titled "Router reboots" and shows the current uptime alongside the recorded reboot history.
 
 
 ### `GET /api/site`

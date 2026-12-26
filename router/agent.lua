@@ -392,6 +392,16 @@ local function round2(v)
   return math.floor(v * 100 + 0.5) / 100
 end
 
+local function read_boot_id()
+  local f = io.open("/proc/sys/kernel/random/boot_id", "r")
+  if not f then return "" end
+  local v = f:read("*l") or ""
+  f:close()
+  return v:match("^%s*(%S+)") or ""
+end
+
+local ROUTER_BOOT_ID = read_boot_id()
+
 local function poll_sys()
   local total, idle, cores
   local f = io.open("/proc/stat", "r")
@@ -475,6 +485,7 @@ local function poll_sys()
       load5 = load5,
       load15 = load15,
       uptime = round2(uptime),
+      boot_id = ROUTER_BOOT_ID,
     })
   end
 end

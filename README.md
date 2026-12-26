@@ -162,7 +162,7 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 - **Router resources** — CPU, memory, load average; raw data for short windows and hourly aggregates for longer windows.
 - **Online devices** — connected device count over the selected window with peak count.
 - **Sites & traffic** — upload/download curves overlaid with compact site session bars. Rows are grouped by site and ranked by attributed site traffic (highest traffic first, not by visit count); each discontinuous visit segment is drawn as its own bar, with the attributed traffic shown next to the site name. Hover a bar for full details (time range, duration, hits, domains, protocols, device). Click a site row to open the **site detail dialog** showing every device that accessed the site, its visit time ranges, and attributed traffic during those visits. Selecting a device filters the whole panel. Traffic that cannot be attributed to a site is shown as an **Unattributed traffic** row so the rows always sum to the window total.
-- **System errors** — deduplicated router kernel/service errors with occurrence counts.
+- **Router reboots** — records each router boot/restart time using the kernel boot ID (plus uptime-drop fallback), shows the current uptime, and backfills the most recent reboot from existing metrics.
 - **Theme** — toggle dark/light in the header; the choice is stored in browser `localStorage`.
 - **Reset/alias APIs** — see [docs/protocol.md](docs/protocol.md#http-api).
 
@@ -216,7 +216,8 @@ RouterMonitor is designed so other router agents can be implemented independentl
   - `site_traffic_hourly` — attributed upload/download bytes per device and service per hour.
   - `dns_hourly` — DNS query counts per device and domain per hour.
 - Raw data is pruned after compaction: 2 hours for 2-second system metrics, 10-second traffic buckets, and 10-second site-attributed traffic buckets; current hour for minute traffic and raw DNS queries.
-- Aggregate retention: system metrics 30 days, traffic 365 days, DNS and site sessions 90 days, system errors 30 days.
+- **Router reboot history** (`router_reboots`) records each detected boot (`boot_ts`, detection time, boot ID, and observed uptime). The agent includes `/proc/sys/kernel/random/boot_id` in `sys` events; the collector records a reboot when the boot ID changes (or uptime drops sharply for older agents) and backfills past uptime-reset events from existing `system_metrics`.
+- Aggregate retention: system metrics 30 days, traffic 365 days, DNS and site sessions 90 days, system errors 30 days, router reboot history 365 days.
 - Raw packets are never stored; only parsed metadata is decoded on the Mac. HTTPS payloads and URLs are not decrypted.
 
 ## Privacy and limitations
