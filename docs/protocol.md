@@ -4,7 +4,7 @@ Version: **1.0** (2026-12)
 
 RouterMonitor separates the problem into two parts:
 
-1. **Router agent → Mac collector** streams: a line-oriented NDJSON telemetry stream and a libpcap packet stream, both carried over an SSH connection.
+1. **Router agent → Mac collector** streams: UDP-pushed NDJSON telemetry (port 8789), UDP-pushed libpcap packet datagrams (port 8790), and optional conntrack flow deltas; SSH is only used for one-time setup (legacy SSH stream mode is also supported).
 2. **Mac collector → dashboard** local JSON HTTP API, backed by SQLite.
 
 This document defines those interfaces so other router agents or alternate collectors can interoperate with RouterMonitor.
@@ -13,7 +13,7 @@ This document defines those interfaces so other router agents or alternate colle
 
 ## 1. Transport and session model
 
-RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transport. A one-time SSH session is used by `scripts/xiaomi_init.py` for uploading files and writing `/data/router-monitor/udp_target`; the running Mac collector opens **no SSH connections**. The router is kept deliberately lightweight: it only collects counters/logs/filtered metadata and forwards them as UDP datagrams; all parsing, classification, attribution, aggregation, compaction, and dashboard logic run on the Mac.`
+RouterMonitor v1.0 uses a **router-pushed UDP protocol** as the primary transport. A one-time SSH session is used by `scripts/xiaomi_init.py` for uploading files and writing `/data/router-monitor/udp_target`; the running Mac collector opens **no SSH connections**. The router is kept deliberately lightweight: it only collects counters/logs/filtered metadata and forwards them as UDP datagrams; all parsing, classification, attribution, aggregation, compaction, and dashboard logic run on the Mac.
 
 | Stream | Router process | UDP target | Content |
 | --- | --- | --- | --- |

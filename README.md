@@ -2,6 +2,8 @@
 
 A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The router only collects and forwards data; all classification, attribution, aggregation, compaction, and UI logic runs on the Mac. The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
 
+**Version 1.0** · December 2026
+
 No cloud services. No account required. Everything stays on your LAN and your computer.
 
 ![RouterMonitor dashboard (dark theme)](docs/screenshots/dashboard-dark.png)
@@ -10,12 +12,13 @@ No cloud services. No account required. Everything stays on your LAN and your co
 
 - **UDP push transport** — the router actively sends telemetry to `Mac-IP:8789` and filtered packet metadata to `Mac-IP:8790`. SSH is only needed once for setup; after that the router daemons keep running and push independently.
 - **Unified sliding time window** — one global control (presets + slider + calendar day mode) drives every panel: router CPU/memory, online devices, traffic charts, site sessions, and device rankings.
-- **Router health** — CPU and memory curves, load average, uptime, and deduplicated system errors from the router log.
+- **Router health & reboots** — CPU/memory curves, load average, uptime, and router reboot history recorded from the kernel boot ID (with uptime-drop fallback and historical backfill).
 - **Online devices** — presence history and device ranking by traffic in the selected window.
 - **Per-device traffic** — upload/download totals and rates, measured on the router with `ipset` counters (no full packet mirroring).
 - **Site sessions** — TLS SNI, HTTP host/URL, DNS, and TCP connection metadata merged into compact per-device, per-site start/end session bars aligned with the traffic graph.
-- **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and connection-tracked traffic attributed to that site.
+- **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and attributed/estimated traffic for that site.
 - **Site grouping and categories** — CDN/static/subdomains are folded into the brand site (e.g. QQ, WeChat, Sina, Baidu, Douyin, Apple, Microsoft) and tagged with categories such as Social, News, Video, Music, Gaming, Shopping, Cloud, AI, Smart Home, and more.
+- **Game recognition** — mainstream Chinese game domains and game-specific CDNs are mapped directly to game names (Honor of Kings, Peacekeeper Elite, League of Legends, Genshin Impact, Identity V, Naraka: Bladepoint, etc.) and tagged Gaming.
 - **Device enrichment** — MAC OUI vendor lookup, device-type inference, editable alias, model, type, and notes from a device detail dialog.
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
 - **Local reports** — `report.py` prints a daily per-device behavior report using the compacted data.
