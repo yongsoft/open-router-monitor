@@ -18,13 +18,13 @@ RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transpor
 | Stream | Router process | UDP target | Content |
 | --- | --- | --- | --- |
 | Telemetry | `lua /data/router-monitor/agent.lua <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | One UTF-8 JSON object per UDP datagram (terminated with `\n`) |
-| Flow deltas | `/data/router-monitor/flow_agent_armv7 <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | JSON `flow` event datagrams containing per-connection byte deltas (batched, ≤60 flows per datagram) |
+| Flow deltas (optional) | `/data/router-monitor/flow_agent_armv7 <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | JSON `flow` event datagrams containing per-connection byte deltas (batched, ≤60 flows per datagram); disabled unless `/data/router-monitor/enable_flow_agent` exists |
 | Capture | `lua /data/router-monitor/capture_udp.lua <mac-ip> <capture-port>` | Mac LAN IP, default `8790` | One pcap datagram per packet: 24-byte pcap global header + 16-byte record header + packet bytes |
 
 Router-side daemons:
 
 - `/data/router-monitor/udp_target` contains `<mac-ip> <telemetry-port> <capture-port>`.
-- `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua`, `capture_udp.lua`, and `flow_agent_armv7` when the target file exists and the processes are missing or have stale target arguments. It also enables `/proc/sys/net/netfilter/nf_conntrack_acct`.
+- `init.sh` (run at boot via firewall include and every minute via `/etc/crontabs/root`) checks the daemon PID files and starts `agent.lua` and `capture_udp.lua` when the target file exists and the processes are missing or have stale target arguments. `flow_agent_armv7` is only started when `/data/router-monitor/enable_flow_agent` exists; otherwise `init.sh` stops any running flow agent. It also enables `/proc/sys/net/netfilter/nf_conntrack_acct`.
 - `agent.lua` writes its PID to `/tmp/router-monitor-agent.pid`, `capture_udp.lua` to `/tmp/router-monitor-capture.pid`, and `flow_agent_armv7` to `/tmp/router-monitor-flow.pid`. Each daemon also holds an atomic `mkdir` lock directory (`/tmp/router-monitor-agent.lock`, `/tmp/router-monitor-capture.lock`, `/tmp/router-monitor-flow.lock`) and exits if another live instance owns the lock, preventing duplicate traffic deltas, flow deltas, or captured packets from concurrent daemons.
 - `agent.lua` adds every `br-lan` client IP seen in DHCP leases/ARP to the `mon_up`/`mon_down` ipsets. DHCP-lease IPs take precedence over stale/incomplete ARP entries; all known client IPs are re-added to the ipsets every 30 seconds so membership failures recover automatically.
 - The Mac collector binds UDP sockets to the configured bind host (usually the Mac LAN IP) and drops datagrams whose source address is not the configured router IP.

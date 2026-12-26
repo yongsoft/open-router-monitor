@@ -101,7 +101,17 @@ if [ -f "$UDP_TARGET_FILE" ]; then
   if [ -n "$UDP_HOST" ] && [ -n "$UDP_TPORT" ] && [ -n "$UDP_CPORT" ]; then
     ensure_daemon agent.lua /tmp/router-monitor-agent.pid "$UDP_HOST" "$UDP_TPORT"
     ensure_daemon capture_udp.lua /tmp/router-monitor-capture.pid "$UDP_HOST" "$UDP_CPORT"
-    ensure_bin_daemon flow_agent_armv7 /tmp/router-monitor-flow.pid "$UDP_HOST" "$UDP_TPORT"
+    if [ -f "$MON_DIR/enable_flow_agent" ]; then
+      ensure_bin_daemon flow_agent_armv7 /tmp/router-monitor-flow.pid "$UDP_HOST" "$UDP_TPORT"
+    else
+      FLOW_PID=$(cat /tmp/router-monitor-flow.pid 2>/dev/null)
+      if [ -n "$FLOW_PID" ] && [ -r "/proc/$FLOW_PID/cmdline" ]; then
+        CMD=$(tr '\0' ' ' < "/proc/$FLOW_PID/cmdline" 2>/dev/null)
+        case "$CMD" in
+          *flow_agent_armv7*) kill -9 "$FLOW_PID" 2>/dev/null ;;
+        esac
+      fi
+    fi
   fi
 fi
 
