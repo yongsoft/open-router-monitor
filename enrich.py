@@ -9,6 +9,87 @@ import settings
 BASE = settings.BASE_DIR
 OUI_PATH = settings.OUI_PATH
 
+GAME_RULES: list[tuple[tuple[str, ...], str]] = [
+    # 腾讯游戏 - 具体游戏
+    (("pvp.qq.com", "wzry.qq.com", "hok.qq.com", "honorofkings.com"), "王者荣耀"),
+    (("gp.qq.com", "gameforpeace.com"), "和平精英"),
+    (("pubgmobile.com",), "PUBG Mobile"),
+    (("pubg.com",), "PUBG"),
+    (("wildrift.leagueoflegends.com", "lolm.qq.com"), "英雄联盟手游"),
+    (("lol.qq.com", "leagueoflegends.com"), "英雄联盟"),
+    (("val.qq.com", "valorant.com", "playvalorant.com"), "无畏契约"),
+    (("cf.qq.com", "cfm.qq.com", "crossfire.qq.com", "crossfire.com"), "穿越火线"),
+    (("dnf.qq.com", "dnfm.qq.com"), "地下城与勇士"),
+    (("speed.qq.com",), "QQ飞车"),
+    (("nz.qq.com",), "逆战"),
+    (("wuxia.qq.com",), "天涯明月刀"),
+    (("df.qq.com", "playdeltaforce.com"), "三角洲行动"),
+    (("jcc.qq.com",), "金铲铲之战"),
+    (("ymzx.qq.com",), "元梦之星"),
+    (("aqtw.qq.com",), "暗区突围"),
+    (("naruto.qq.com", "hyrz.qq.com"), "火影忍者"),
+    (("codm.qq.com", "codm.com"), "使命召唤手游"),
+    (("roco.qq.com", "17roco.com"), "洛克王国"),
+    (("x5.qq.com",), "QQ炫舞"),
+    (("roblox.qq.com", "roblox.cn", "roblox.com", "robloxdev.cn"), "Roblox"),
+    (("wegame.com", "wegame.com.cn", "wegameplus.com"), "WeGame"),
+    (("qqgame.qq.com",), "QQ游戏"),
+    (("game.gtimg.cn", "game.gtimg.com", "gamecdns.gtimg.cn", "game.qq.com", "gcloudcs.com", "tencentstart.com"), "腾讯游戏"),
+    (("anticheatexpert.com", "battlecare.net"), "腾讯游戏安全"),
+    # 网易游戏 / 暴雪国服
+    (("xyq.163.com", "my.163.com"), "梦幻西游"),
+    (("dhxy.163.com", "xy2.163.com"), "大话西游"),
+    (("yys.163.com",), "阴阳师"),
+    (("id5.163.com",), "第五人格"),
+    (("nsh.163.com",), "逆水寒"),
+    (("party.163.com",), "蛋仔派对"),
+    (("mrzh.163.com",), "明日之后"),
+    (("stzb.163.com",), "率土之滨"),
+    (("hy.163.com",), "荒野行动"),
+    (("hs.163.com", "hearthstone.blizzard.com"), "炉石传说"),
+    (("wow.163.com", "wow.blizzard.cn"), "魔兽世界"),
+    (("battlenet.com.cn", "blizzard.cn", "blizzard.com", "battle.net"), "暴雪战网"),
+    (("yjwujian.com", "yjwujian.cn"), "永劫无间"),
+    (("yysls.cn",), "燕云十六声"),
+    # 米哈游
+    (("ys.mihoyo.com", "yuanshen.com", "genshinimpact.com"), "原神"),
+    (("bhsr.com", "sr.mihoyo.com"), "崩坏：星穹铁道"),
+    (("bh3.com", "bh3.mihoyo.com"), "崩坏3"),
+    (("benghuai.com",), "崩坏学园2"),
+    (("juequling.com", "zzz.mihoyo.com"), "绝区零"),
+    (("themisweeps.com",), "未定事件簿"),
+    (("mhystatic.com", "mhyurl.cn"), "米哈游"),
+    # 库洛 / 鹰角 / 叠纸等
+    (("aki-game.com", "aki-game2.com", "wutheringwaves.cn", "wutheringwaves.com"), "鸣潮"),
+    (("kurogames.com", "kurogame.com", "kurobbs.com"), "库洛游戏"),
+    (("arknights.com", "arknights.com.cn", "ak.hypergryph.com"), "明日方舟"),
+    (("hypergryph.com", "hypergryph.net", "hypergryph.cn", "hycdn.cn", "hycdn.com"), "鹰角网络"),
+    (("papegames.com", "papegames.cn", "nikkigames.com.cn", "nikkigames.cn"), "叠纸游戏"),
+    (("dota2.com.cn", "dota2.com"), "Dota 2"),
+    (("wanmei.com", "wmupd.com", "wmsj.cn", "laohu.com"), "完美世界"),
+    (("sdo.com", "shengqugames.com"), "盛趣游戏"),
+    (("ztgame.com", "zt-g.com"), "巨人网络"),
+    (("37.com", "37games.com"), "37游戏"),
+    (("4399.com", "4399.cn"), "4399游戏"),
+    (("7k7k.com",), "7k7k游戏"),
+    (("cbjq.com",), "尘白禁区"),
+    (("xoyo.com", "xishanju.com", "seasungames.com", "seasungames.cn"), "西山居"),
+    (("sanguosha.com", "sanguosha.cn"), "三国杀"),
+    (("yokaverse.com", "yokagames.com"), "游卡"),
+    (("lilithgames.com",), "莉莉丝游戏"),
+    (("afkarena.com",), "剑与远征"),
+    (("riseofkingdoms.com",), "万国觉醒"),
+    (("9game.cn", "aligames.com", "lingxigames.com"), "灵犀互娱"),
+    (("biligame.com", "biligame.net", "biligame.co", "bilibiligame.com", "bilibiligame.cn", "bilibiligame.net"), "哔哩哔哩游戏"),
+    (("taptap.com", "taptap.cn", "taptap.io"), "TapTap"),
+    # Supercell / 全球手游国服相关
+    (("clashofclans.com",), "部落冲突"),
+    (("clashroyale.com",), "皇室战争"),
+    (("brawlstars.com", "brawlstars.cn"), "荒野乱斗"),
+    (("hayday.com",), "卡通农场"),
+    (("supercell.com",), "Supercell"),
+]
+
 SERVICE_RULES: list[tuple[tuple[str, ...], str]] = [
     (("workbuddy.ai",), "WorkBuddy"),
     (("codebuddy.ai",), "CodeBuddy"),
@@ -144,6 +225,8 @@ SERVICE_RULES: list[tuple[tuple[str, ...], str]] = [
     (("sogou.com", "sogoucdn.com"), "搜狗"),
     (("wps.cn", "wps.com", "kdocs.cn", "wpscdn.cn"), "WPS"),
 ]
+
+SERVICE_RULES = GAME_RULES + SERVICE_RULES
 
 MULTI_PART_SUFFIXES = {
     "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "com.hk", "com.tw",
@@ -480,6 +563,28 @@ KEYWORD_RULES: list[tuple[tuple[str, ...], str]] = [
     (("sogou",), "搜狗"),
 ]
 
+GAME_KEYWORD_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("honorofkings",), "王者荣耀"),
+    (("gameforpeace",), "和平精英"),
+    (("pubgmobile",), "PUBG Mobile"),
+    (("wildrift",), "英雄联盟手游"),
+    (("valorant",), "无畏契约"),
+    (("wutheringwaves",), "鸣潮"),
+    (("arknights",), "明日方舟"),
+    (("genshin",), "原神"),
+    (("hkrpg", "starrail"), "崩坏：星穹铁道"),
+    (("zenless",), "绝区零"),
+    (("yjwujian",), "永劫无间"),
+    (("yysls",), "燕云十六声"),
+    (("sanguosha",), "三国杀"),
+    (("clashofclans",), "部落冲突"),
+    (("clashroyale",), "皇室战争"),
+    (("brawlstars",), "荒野乱斗"),
+    (("supercell",), "Supercell"),
+]
+
+KEYWORD_RULES = GAME_KEYWORD_RULES + KEYWORD_RULES
+
 SERVICE_CATEGORY: dict[str, str] = {
     "微信": "社交", "QQ": "社交", "微博": "社交", "小红书": "社交", "知乎": "社区", "豆瓣": "社区", "百度贴吧": "社区",
     "Telegram": "社交", "Discord": "社交", "Meta": "社交", "X": "社交", "LinkedIn": "社交", "Slack": "办公协作",
@@ -510,6 +615,10 @@ SERVICE_CATEGORY: dict[str, str] = {
     "百度网盘": "工具", "Dropbox": "工具", "墨迹天气": "工具", "NTP 对时": "系统服务",
     "360": "科技数码", "360搜索": "搜索", "搜狗": "搜索", "WPS": "办公协作",
 }
+
+
+for _game_suffixes, _game_label in GAME_RULES:
+    SERVICE_CATEGORY.setdefault(_game_label, "游戏")
 
 CATEGORY_KEYWORDS: list[tuple[tuple[str, ...], str]] = [
     (("news", "daily", "times", "post", "press", "media"), "新闻资讯"),
