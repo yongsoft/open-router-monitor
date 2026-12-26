@@ -302,7 +302,8 @@ Database path: `data/monitor.db` (WAL mode, `synchronous=NORMAL`).
 | `traffic_hourly` | Hourly per-device traffic | `(hour_ts, mac)` PK, `up`, `down` |
 | `dns_hourly` | Hourly DNS counts | `(hour_ts, mac, domain)` PK, `count` |
 | `metrics_hourly` | Hourly router health | `hour_ts` PK, `cpu_avg`, `cpu_max`, `mem_avg`, `mem_max`, `load1_avg`, `samples` |
-| `sys_errors` | Deduplicated router/monitor errors | `id` PK, `ts`, `last_ts`, `hits`, `level`, `source`, `message` |
+| `sys_errors` | Deduplicated router/monitor errors (retained for diagnostics, not shown in UI) | `id` PK, `ts`, `last_ts`, `hits`, `level`, `source`, `message` |
+| `router_reboots` | Detected router boot/restart history | `boot_ts` PK, `detected_ts`, `boot_id`, `uptime` |
 | `online_minute` | Online device count per minute | `minute` PK, `count` |
 | `device_online_minute` | Per-device online presence per minute | `(minute, mac)` PK |
 | `meta` | Compaction/migration state | `key` PK, `value` (e.g. `last_compacted_hour`, `visits_migrated`) |
@@ -342,7 +343,7 @@ Raw high-frequency tables:
    - `dns_queries` → `dns_hourly` (grouped by device and domain), then delete that hour's raw rows
 2. Delete raw `system_metrics`, `traffic_10s`, and `site_traffic_10s` older than 2 hours.
 3. Update `meta.last_compacted_hour`.
-4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` and `site_sessions` 90 days, `sys_errors` and online minute tables 30 days.
+4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` and `site_sessions` 90 days, `sys_errors` and online minute tables 30 days, `router_reboots` 365 days.
 
 `traffic_day_payload`, `traffic_series_payload`, and `downsample_metrics` transparently combine hourly aggregates with the still-raw current hour (and raw 10s/2s data for windows ≤ 2 hours).
 
