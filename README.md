@@ -1,6 +1,6 @@
 # RouterMonitor
 
-A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
+A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The router only collects and forwards data; all classification, attribution, aggregation, compaction, and UI logic runs on the Mac. The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
 
 No cloud services. No account required. Everything stays on your LAN and your computer.
 
@@ -118,7 +118,7 @@ The script asks for your Xiaomi router admin account and password (default usern
 1. Logs in through the router's local web API with your credentials.
 2. Checks the detected model and firmware and confirms support.
 3. Connects to the router over SSH (generating `secrets/router_monitor_rsa` if needed).
-4. Uploads `router/agent.lua`, `router/capture_udp.lua`, `router/flow_agent_armv7`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`.
+4. Uploads `router/agent.lua`, `router/capture_udp.lua`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`. The heavier optional `flow_agent_armv7` is not deployed by default; the router only performs lightweight collection and forwarding.
 5. Writes `/data/router-monitor/udp_target` with this computer's LAN IP and UDP ports, runs the persistent router setup (SSH key login, DNS query logging, NSS offload disabled, cron/firewall boot hooks), and starts the UDP telemetry/capture daemons.
 6. Writes `config.json` (UDP listener on your LAN IP, ports 8789/8790) and downloads the MAC OUI database into `data/oui.txt` (optional).
 7. On macOS, installs and starts a launchd service `com.routermonitor`.

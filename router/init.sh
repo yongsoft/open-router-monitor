@@ -7,7 +7,11 @@ CRON_LINE="* * * * * $MON_DIR/init.sh >/dev/null 2>&1"
 
 mkdir -p /tmp/router-monitor
 
-[ -w /proc/sys/net/netfilter/nf_conntrack_acct ] && echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+if [ -f "$MON_DIR/enable_flow_agent" ]; then
+  [ -w /proc/sys/net/netfilter/nf_conntrack_acct ] && echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+else
+  [ -w /proc/sys/net/netfilter/nf_conntrack_acct ] && echo 0 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+fi
 
 if lsmod 2>/dev/null | grep -q '^ecm '; then
   rmmod ecm 2>/dev/null

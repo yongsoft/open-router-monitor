@@ -13,7 +13,7 @@ This document defines those interfaces so other router agents or alternate colle
 
 ## 1. Transport and session model
 
-RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transport. A one-time SSH session is used by `scripts/xiaomi_init.py` for uploading files and writing `/data/router-monitor/udp_target`; the running Mac collector opens **no SSH connections**.
+RouterMonitor v1.1 uses a **router-pushed UDP protocol** as the primary transport. A one-time SSH session is used by `scripts/xiaomi_init.py` for uploading files and writing `/data/router-monitor/udp_target`; the running Mac collector opens **no SSH connections**. The router is kept deliberately lightweight: it only collects counters/logs/filtered metadata and forwards them as UDP datagrams; all parsing, classification, attribution, aggregation, compaction, and dashboard logic run on the Mac.`
 
 | Stream | Router process | UDP target | Content |
 | --- | --- | --- | --- |
@@ -532,7 +532,7 @@ Update device metadata. Body:
 | --- | --- |
 | `agent.lua` | Lua 5.1 telemetry agent (uses `cjson`, `socket`, `posix`); PID guard `/tmp/router-monitor-agent.pid`; adds LAN clients to ipsets and emits NDJSON |
 | `flow_agent.go` | Go source for the conntrack per-flow byte delta agent (stdlib only) |
-| `flow_agent_armv7` | Prebuilt static ARMv7 Linux binary of `flow_agent.go`; PID/lock guard `/tmp/router-monitor-flow.{pid,lock}` |
+| `flow_agent_armv7` | Optional prebuilt static ARMv7 binary of `flow_agent.go` (not deployed/started by default; opt in via `enable_flow_agent`, disabled on 183 MB routers to avoid OOM); PID/lock guard `/tmp/router-monitor-flow.{pid,lock}` |
 | `capture_udp.lua` | Spawns tcpdump with the BPF filter, reads pcap records, sends one UDP datagram per packet to the Mac; PID guard `/tmp/router-monitor-capture.pid` |
 | `capture.sh` | Legacy single-instance tcpdump wrapper for SSH stream mode |
 | `init.sh` | Idempotent persistent boot setup, UDP daemon watchdog, also run from firewall include and cron every minute |
@@ -543,7 +543,7 @@ Update device metadata. Body:
 
 - Unloads Qualcomm NSS offload (`rmmod ecm`) when present, so `ipset`/iptables counters and `br-lan` capture see forwarded traffic.
 - Enables root SSH key login and patches dropbear's release-channel check; persists via `/etc/crontabs/root` and a firewall include (`firewall.router_monitor`).
-- Enables `/proc/sys/net/netfilter/nf_conntrack_acct=1` (also set by `flow_agent_armv7` at startup) so per-connection byte counters are available.
+- Enables `/proc/sys/net/netfilter/nf_conntrack_acct=1` only when `/data/router-monitor/enable_flow_agent` exists; otherwise keeps it at `0` so the default collection path has no conntrack accounting overhead.
 - Enables dnsmasq query logging (`dhcp.@dnsmasq[0].logqueries=1`, `logfacility=/tmp/dnsmasq-monitor.log`) and restarts dnsmasq only when config changes.
 - Truncates the DNS log at 5 MB.
 

@@ -299,7 +299,7 @@ def deploy_router_files(
     udp_target: str | None = None,
 ) -> None:
     router_dir = ROOT / "router"
-    required = ["agent.lua", "capture.sh", "capture_udp.lua", "flow_agent_armv7", "init.sh"]
+    required = ["agent.lua", "capture.sh", "capture_udp.lua", "init.sh"]
     for name in required:
         if not (router_dir / name).exists():
             raise XiaomiError(f"Missing router support file: {router_dir / name}")
@@ -308,7 +308,6 @@ def deploy_router_files(
         (f"{install_dir}/agent.lua", (router_dir / "agent.lua").read_bytes(), "0644"),
         (f"{install_dir}/capture.sh", (router_dir / "capture.sh").read_bytes(), "0755"),
         (f"{install_dir}/capture_udp.lua", (router_dir / "capture_udp.lua").read_bytes(), "0644"),
-        (f"{install_dir}/flow_agent_armv7", (router_dir / "flow_agent_armv7").read_bytes(), "0755"),
         (f"{install_dir}/init.sh", (router_dir / "init.sh").read_bytes(), "0755"),
     ]
     if transport == "udp" and udp_target:
