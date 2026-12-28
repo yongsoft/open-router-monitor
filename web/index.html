@@ -2231,13 +2231,20 @@
               ctx.lineTo(pts[1][0], pts[1][1]);
               return;
             }
-            for (let i = 1; i < pts.length - 1; i++) {
-              const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-              const my = (pts[i][1] + pts[i + 1][1]) / 2;
-              ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+            const minY = pad.t;
+            const maxY = pad.t + plotH;
+            const clampY = (v) => Math.min(maxY, Math.max(minY, v));
+            for (let i = 0; i < pts.length - 1; i++) {
+              const p0 = pts[Math.max(0, i - 1)];
+              const p1 = pts[i];
+              const p2 = pts[i + 1];
+              const p3 = pts[Math.min(pts.length - 1, i + 2)];
+              const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+              const c1y = clampY(p1[1] + (p2[1] - p0[1]) / 6);
+              const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+              const c2y = clampY(p2[1] - (p3[1] - p1[1]) / 6);
+              ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
             }
-            const lastPt = pts[pts.length - 1];
-            ctx.lineTo(lastPt[0], lastPt[1]);
           };
           trace();
           if (s.fill) {
