@@ -274,7 +274,7 @@
       .meter { height: 5px; border-radius: 999px; background: var(--blue-tint-2); overflow: hidden; margin-top: 2px; }
       .meter > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4f8cff, #22d3ee); transition: width 0.3s ease; }
       .meter.mem > i { background: linear-gradient(90deg, #a78bfa, #f472b6); }
-      .charts-row { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; }
+      .charts-row { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; }
       .chart-wrap { position: relative; padding: 8px 10px 4px; }
       .chart-wrap canvas { width: 100%; height: 232px; display: block; }
       .legend { display: inline-flex; align-items: center; gap: 12px; font-size: 11px; color: var(--muted); }
@@ -1418,6 +1418,18 @@
             <div class="chart-tip" id="onlineTip"></div>
           </div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title"><span data-i18n="dailyTraffic">每日流量</span>
+              <span class="legend"><span><i class="down-dot"></i><em style="font-style:normal" data-i18n="downloadLabel">下载</em></span><span><i class="up-dot"></i><em style="font-style:normal" data-i18n="uploadLabel">上传</em></span></span>
+            </div>
+            <div class="card-sub" data-i18n="last14Days">最近 14 天</div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="dailyTrafficChart"></canvas>
+            <div class="chart-tip" id="dailyTrafficTip"></div>
+          </div>
+        </div>
       </section>
 
       <section class="main-grid">
@@ -1578,6 +1590,9 @@
           "cpu": "CPU",
           "memory": "内存",
           "followWindow": "跟随全局时间窗口",
+          "dailyTraffic": "每日流量",
+          "last14Days": "最近 14 天",
+          "waitingDailyTraffic": "暂无每日流量数据",
           "onlineDevices": "在线设备",
           "devicesTitle": "设备",
           "sitesTrafficTitle": "站点与流量",
@@ -1737,6 +1752,9 @@
           "cpu": "CPU",
           "memory": "Memory",
           "followWindow": "Follows global time window",
+          "dailyTraffic": "Daily traffic",
+          "last14Days": "Last 14 days",
+          "waitingDailyTraffic": "No daily traffic data yet",
           "onlineDevices": "Online devices",
           "devicesTitle": "Devices",
           "sitesTrafficTitle": "Sites & Traffic",
@@ -1999,6 +2017,11 @@
       function fmtClock(ts) {
         const d = new Date(ts * 1000);
         return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function fmtMonthDay(ts) {
+        const d = new Date(ts * 1000);
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
       }
 
       function fmtMonthDayTime(ts) {
@@ -2269,7 +2292,7 @@
             ctx.stroke();
           }
           if (tip) {
-            const tooltipTime = range > 43200 ? fmtMonthDayTime(nearest.ts) : fmtTime(nearest.ts);
+            const tooltipTime = opts.tipTimeFmt ? opts.tipTimeFmt(nearest.ts) : (range > 43200 ? fmtMonthDayTime(nearest.ts) : fmtTime(nearest.ts));
             const rows = [`<div style="color:var(--muted);margin-bottom:2px">${tooltipTime}</div>`];
             for (const s of series) {
               const val = nearest[s.key];
@@ -2362,6 +2385,30 @@
           series: [
             { key: "down", name: t("downloadLabel"), color: C.trafficDown, values: tpoints, fill: C.trafficDownFill },
             { key: "up", name: t("uploadLabel"), color: C.trafficUp, values: tpoints, fill: C.trafficUpFill },
+          ],
+        });
+        const dayPoints = ((d.traffic_day && d.traffic_day.days) || []).map((x) => ({
+          ...x,
+          ts: x.ts != null ? x.ts : Math.floor(new Date(x.date + "T00:00:00").getTime() / 1000),
+        }));
+        const maxDaily = Math.max(1024, ...dayPoints.map((p) => Math.max(p.down || 0, p.up || 0)));
+        const yMaxDaily = maxDaily * 1.12;
+        drawLineChart(document.getElementById("dailyTrafficChart"), document.getElementById("dailyTrafficTip"), dayPoints, {
+          key: "dailyTraffic",
+          padL: 68,
+          padR: 12,
+          startTs: dayPoints.length ? dayPoints[0].ts : d.activity.from,
+          endTs: dayPoints.length ? dayPoints[dayPoints.length - 1].ts : d.activity.to,
+          yMax: yMaxDaily,
+          yTicks: [0, yMaxDaily / 2, yMaxDaily],
+          yLabels: (v) => fmtBytes(v),
+          labelFmt: (ts) => fmtMonthDay(ts),
+          tipTimeFmt: (ts) => fmtMonthDay(ts),
+          tipFmt: (v) => fmtBytes(v),
+          emptyText: t("waitingDailyTraffic"),
+          series: [
+            { key: "down", name: t("downloadLabel"), color: C.trafficDown, values: dayPoints, fill: C.trafficDownFill },
+            { key: "up", name: t("uploadLabel"), color: C.trafficUp, values: dayPoints, fill: C.trafficUpFill },
           ],
         });
       }
@@ -3088,6 +3135,7 @@
       bindChartHover(document.getElementById("cpuChart"), "cpu", document.getElementById("cpuTip"), drawCharts);
       bindChartHover(document.getElementById("onlineChart"), "online", document.getElementById("onlineTip"), drawCharts);
       bindChartHover(document.getElementById("trafficChart"), "traffic", document.getElementById("trafficTip"), drawCharts);
+      bindChartHover(document.getElementById("dailyTrafficChart"), "dailyTraffic", document.getElementById("dailyTrafficTip"), drawCharts);
 
       let resizeTimer = null;
       window.addEventListener("resize", () => {

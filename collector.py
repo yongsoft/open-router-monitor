@@ -1671,6 +1671,7 @@ def traffic_day_payload(date_str: str | None) -> dict[str, Any]:
         d = int((start + TZ_OFFSET) // 86400)
         up, down = day_map.get(d, [0, 0])
         days.append({
+            "ts": int(start),
             "date": time.strftime("%Y-%m-%d", time.localtime(start)),
             "up": up,
             "down": down,
