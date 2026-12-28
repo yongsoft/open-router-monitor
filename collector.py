@@ -1633,6 +1633,7 @@ def traffic_day_payload(date_str: str | None) -> dict[str, Any]:
     dev_map = traffic_by_mac(day_start, day_end)
     days_start = day_end - 14 * 86400
     day_map: dict[int, list[int]] = {}
+    online_day_map: dict[int, tuple[float, int]] = {}
     with DB_LOCK:
         cut = last_compacted_end()
         hourly_end = min(day_end, cut) if cut > 0 else 0
@@ -1659,6 +1660,14 @@ def traffic_day_payload(date_str: str | None) -> dict[str, Any]:
                 cur = day_map.setdefault(d, [0, 0])
                 cur[0] += int(r["up"] or 0)
                 cur[1] += int(r["down"] or 0)
+        online_rows = DB.execute(
+            f"SELECT CAST((minute * 60 + {TZ_OFFSET}) / 86400 AS INTEGER) AS d, "
+            "AVG(count) AS avg_count, MAX(count) AS max_count FROM online_minute "
+            "WHERE minute * 60 >= ? AND minute * 60 < ? GROUP BY d",
+            (days_start, day_end),
+        ).fetchall()
+        for r in online_rows:
+            online_day_map[int(r["d"])] = (float(r["avg_count"] or 0), int(r["max_count"] or 0))
     hours = [{"hour": h, "up": 0, "down": 0} for h in range(24)]
     for h, (up, down) in hour_map.items():
         idx = int((h - day_start) // 3600)
@@ -1670,11 +1679,14 @@ def traffic_day_payload(date_str: str | None) -> dict[str, Any]:
         start = day_end - (i + 1) * 86400
         d = int((start + TZ_OFFSET) // 86400)
         up, down = day_map.get(d, [0, 0])
+        online_avg, online_peak = online_day_map.get(d, (0.0, 0))
         days.append({
             "ts": int(start),
             "date": time.strftime("%Y-%m-%d", time.localtime(start)),
             "up": up,
             "down": down,
+            "online_avg": round(online_avg, 1),
+            "online_peak": online_peak,
         })
     total_up = sum(h["up"] for h in hours)
     total_down = sum(h["down"] for h in hours)
