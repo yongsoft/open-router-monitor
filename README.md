@@ -14,7 +14,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Unified sliding time window** — one global control (presets + slider + calendar day mode) drives every panel: router CPU/memory, online devices, traffic charts, site sessions, and device rankings.
 - **Router health & reboots** — CPU/memory curves, load average, uptime, and router reboot history recorded from the kernel boot ID (with uptime-drop fallback and historical backfill).
 - **Online devices** — presence history and device ranking by traffic in the selected window.
-- **Daily traffic & online devices** — a 14-day upload/download line chart with a daily average online-device line on a secondary axis, shown alongside the router resources chart.
+- **Daily traffic & online devices** — a 14-day upload/download line chart with a daily peak online-device line on a secondary axis, shown alongside the router resources chart.
 - **Per-device traffic** — upload/download totals and rates, measured on the router with `ipset` counters (no full packet mirroring).
 - **Site sessions** — TLS SNI, HTTP host/URL, DNS, and TCP connection metadata merged into compact per-device, per-site start/end session bars aligned with the traffic graph.
 - **Site detail dialog** — click any site row to see every device that visited that site in the current window, each device's visit time segments, session counts, and attributed/estimated traffic for that site.
@@ -165,7 +165,7 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 - **Device detail dialog** — edit name (alias), model, device type, and notes; inspect rates, window traffic, lifetime traffic, active time, recent sites, or jump to filtering that device.
 - **Router resources** — CPU, memory, load average; raw data for short windows and hourly aggregates for longer windows.
 - **Online devices** — connected device count over the selected window with peak count.
-- **Daily traffic & online devices** — 14-day upload/download totals plus daily average online-device count (secondary axis), displayed next to router resources.
+- **Daily traffic & online devices** — 14-day upload/download totals plus daily peak online-device count (secondary axis), displayed next to router resources.
 - **Sites & traffic** — upload/download curves overlaid with compact site session bars. Rows are grouped by site and ranked by attributed site traffic (highest traffic first, not by visit count); each discontinuous visit segment is drawn as its own bar, with the attributed traffic shown next to the site name. Hover a bar for full details (time range, duration, hits, domains, protocols, device). Click a site row to open the **site detail dialog** showing every device that accessed the site, its visit time ranges, and attributed traffic during those visits. Selecting a device filters the whole panel. Traffic that cannot be attributed to a site is shown as an **Unattributed traffic** row so the rows always sum to the window total.
 - **Router reboots** — records each router boot/restart time using the kernel boot ID (plus uptime-drop fallback), shows the current uptime, and backfills the most recent reboot from existing metrics.
 - **Theme** — toggle dark/light in the header; the choice is stored in browser `localStorage`.

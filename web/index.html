@@ -1582,7 +1582,7 @@
           "memory": "内存",
           "followWindow": "跟随全局时间窗口",
           "dailyTraffic": "每日流量 / 在线设备",
-          "dailyOnlineTip": "日均在线 {n} 台",
+          "dailyOnlineTip": "最高在线 {n} 台",
           "last14Days": "最近 14 天",
           "waitingDailyTraffic": "暂无每日流量数据",
           "onlineDevices": "在线设备",
@@ -1745,7 +1745,7 @@
           "memory": "Memory",
           "followWindow": "Follows global time window",
           "dailyTraffic": "Daily traffic / Online devices",
-          "dailyOnlineTip": "Avg online {n}",
+          "dailyOnlineTip": "Peak online {n}",
           "last14Days": "Last 14 days",
           "waitingDailyTraffic": "No daily traffic data yet",
           "onlineDevices": "Online devices",
@@ -2393,7 +2393,7 @@
         }));
         const maxDaily = Math.max(1024, ...dayPoints.map((p) => Math.max(p.down || 0, p.up || 0)));
         const yMaxDaily = maxDaily * 1.12;
-        const maxOnlineDaily = Math.max(1, ...dayPoints.map((p) => p.online_avg || 0));
+        const maxOnlineDaily = Math.max(1, ...dayPoints.map((p) => p.online_peak || 0));
         const yMaxOnlineDaily = Math.max(2, Math.ceil(maxOnlineDaily / 2) * 2);
         drawLineChart(document.getElementById("dailyTrafficChart"), document.getElementById("dailyTrafficTip"), dayPoints, {
           key: "dailyTraffic",
@@ -2415,12 +2415,12 @@
             { key: "down", name: t("downloadLabel"), color: C.trafficDown, values: dayPoints, fill: C.trafficDownFill },
             { key: "up", name: t("uploadLabel"), color: C.trafficUp, values: dayPoints, fill: C.trafficUpFill },
             {
-              key: "online_avg",
+              key: "online_peak",
               name: t("onlineDevices"),
               color: C.online,
               values: dayPoints,
               axis: "right",
-              tipFmt: (v) => t("dailyOnlineTip", { n: Number(v).toFixed(1).replace(/\.0$/, "") }),
+              tipFmt: (v) => t("dailyOnlineTip", { n: Math.round(v) }),
             },
           ],
         });
