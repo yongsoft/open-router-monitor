@@ -122,8 +122,10 @@ def open_db() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA journal_size_limit=4194304")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS devices (
@@ -153,37 +155,21 @@ def open_db() -> sqlite3.Connection:
           ip TEXT PRIMARY KEY,
           domain TEXT,
           ts INTEGER
-        );
-        CREATE TABLE IF NOT EXISTS visits (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          ts INTEGER,
-          last_ts INTEGER,
-          hits INTEGER DEFAULT 1,
-          client_ip TEXT,
-          mac TEXT,
-          domain TEXT,
-          dst_ip TEXT,
-          dst_port INTEGER,
-          proto TEXT,
-          source TEXT,
-          detail TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_visits_ts ON visits(last_ts);
-        CREATE INDEX IF NOT EXISTS idx_visits_mac ON visits(mac);
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS traffic_minute (
           minute INTEGER,
           mac TEXT,
           up INTEGER DEFAULT 0,
           down INTEGER DEFAULT 0,
           PRIMARY KEY (minute, mac)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS traffic_10s (
           ts INTEGER,
           mac TEXT,
           up INTEGER DEFAULT 0,
           down INTEGER DEFAULT 0,
           PRIMARY KEY (ts, mac)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS system_metrics (
           ts INTEGER PRIMARY KEY,
           cpu REAL,
@@ -217,11 +203,12 @@ def open_db() -> sqlite3.Connection:
           minute INTEGER PRIMARY KEY,
           count INTEGER
         );
-        CREATE TABLE IF NOT EXISTS device_online_minute (
-          minute INTEGER,
+        CREATE TABLE IF NOT EXISTS device_online_ranges (
           mac TEXT,
-          PRIMARY KEY (minute, mac)
-        );
+          start_minute INTEGER,
+          end_minute INTEGER,
+          PRIMARY KEY (mac, start_minute)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS device_aliases (
           mac TEXT PRIMARY KEY,
           alias TEXT,
@@ -243,14 +230,14 @@ def open_db() -> sqlite3.Connection:
           up INTEGER DEFAULT 0,
           down INTEGER DEFAULT 0,
           PRIMARY KEY (hour_ts, mac)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS dns_hourly (
           hour_ts INTEGER,
           mac TEXT,
           domain TEXT,
           count INTEGER DEFAULT 0,
           PRIMARY KEY (hour_ts, mac, domain)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS site_sessions (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           devkey TEXT,
@@ -268,7 +255,6 @@ def open_db() -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS idx_sessions_end ON site_sessions(end_ts);
         CREATE INDEX IF NOT EXISTS idx_sessions_dev_service ON site_sessions(devkey, service, end_ts);
-        CREATE INDEX IF NOT EXISTS idx_sessions_mac ON site_sessions(mac);
         CREATE TABLE IF NOT EXISTS site_traffic_10s (
           ts INTEGER,
           mac TEXT,
@@ -276,7 +262,7 @@ def open_db() -> sqlite3.Connection:
           up INTEGER DEFAULT 0,
           down INTEGER DEFAULT 0,
           PRIMARY KEY (ts, mac, service)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS site_traffic_hourly (
           hour_ts INTEGER,
           mac TEXT,
@@ -284,17 +270,17 @@ def open_db() -> sqlite3.Connection:
           up INTEGER DEFAULT 0,
           down INTEGER DEFAULT 0,
           PRIMARY KEY (hour_ts, mac, service)
-        );
-        CREATE TABLE IF NOT EXISTS flow_domains (
-          key TEXT PRIMARY KEY,
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS site_stats_hourly (
+          hour_ts INTEGER,
+          mac TEXT,
           service TEXT,
-          ts INTEGER
-        );
-        CREATE TABLE IF NOT EXISTS ip_services (
-          ip TEXT PRIMARY KEY,
-          service TEXT,
-          ts INTEGER
-        );
+          category TEXT,
+          sessions INTEGER DEFAULT 0,
+          hits INTEGER DEFAULT 0,
+          domains TEXT DEFAULT '{}',
+          PRIMARY KEY (hour_ts, mac, service)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS meta (
           key TEXT PRIMARY KEY,
           value TEXT
@@ -307,6 +293,7 @@ def open_db() -> sqlite3.Connection:
 
 DB = open_db()
 DB.create_function("service_of", 1, lambda d: enrich.classify_domain(d))
+DB.create_function("base_domain_of", 1, lambda d: enrich.base_domain(d))
 
 
 def ensure_device_columns() -> None:
@@ -321,6 +308,8 @@ ensure_device_columns()
 
 
 RAW_RETENTION = 7200
+SITE_RAW_RETENTION = 7 * 86400
+IP_DOMAINS_RETENTION = 30 * 86400
 
 
 def get_meta(key: str, default: str | None = None) -> str | None:
@@ -352,6 +341,18 @@ def _safe_json(value: str | None, fallback: Any) -> Any:
         return json.loads(value)
     except Exception:
         return fallback
+
+
+def _trim_top_domains(domains: dict[str, Any], limit: int = 3) -> dict[str, int]:
+    items = []
+    for k, v in domains.items():
+        try:
+            n = int(v or 0)
+        except Exception:
+            n = 0
+        items.append((str(k), n))
+    items.sort(key=lambda kv: (-kv[1], kv[0]))
+    return {k: n for k, n in items[:limit]}
 
 
 def merge_session_row(
@@ -403,6 +404,7 @@ def merge_session_row(
                 sources.append(src)
             new_start = min(int(row["start_ts"] or v_start), v_start)
             new_end = max(int(row["end_ts"] or v_end), v_end)
+            domains = _trim_top_domains(domains, 3)
             DB.execute(
                 "UPDATE site_sessions SET start_ts=?, end_ts=?, hits=hits+?, domains=?, ips=?, sources=?, "
                 "detail=CASE WHEN ?<>'' THEN ? ELSE detail END WHERE id=?",
@@ -419,7 +421,7 @@ def merge_session_row(
                 ),
             )
         else:
-            domains = {domain: hits}
+            domains = _trim_top_domains({domain: hits}, 3)
             DB.execute(
                 "INSERT INTO site_sessions (devkey, mac, client_ip, service, category, start_ts, end_ts, hits, domains, ips, sources, detail) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -444,6 +446,13 @@ def merge_session_row(
 def migrate_visits() -> None:
     with DB_LOCK:
         if get_meta("visits_migrated") == "1":
+            return
+        has_visits = DB.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='visits'"
+        ).fetchone()
+        if not has_visits:
+            set_meta("visits_migrated", "1")
+            DB.commit()
             return
         rows = DB.execute("SELECT * FROM visits ORDER BY ts ASC, id ASC").fetchall()
         ip_map = {r["ip"]: r["domain"] for r in DB.execute("SELECT ip, domain FROM ip_domains").fetchall()}
@@ -497,11 +506,20 @@ def compact_hour(hour_start: int) -> None:
             "WHERE ts >= ? AND ts < ? GROUP BY dev, domain",
             (hour_start, hour_end),
         ).fetchall()
+        dns_agg: dict[tuple[str, str], int] = {}
         for r in dns_rows:
+            domain = r["domain"] or ""
+            if not domain:
+                continue
+            dev = r["dev"] or ""
+            base = enrich.base_domain(domain)
+            key = (dev, base)
+            dns_agg[key] = dns_agg.get(key, 0) + int(r["n"] or 0)
+        for (dev, base), n in dns_agg.items():
             DB.execute(
                 "INSERT INTO dns_hourly (hour_ts, mac, domain, count) VALUES (?,?,?,?) "
                 "ON CONFLICT(hour_ts, mac, domain) DO UPDATE SET count=excluded.count",
-                (hour_start, r["dev"], r["domain"], int(r["n"] or 0)),
+                (hour_start, dev, base, n),
             )
         DB.execute("DELETE FROM dns_queries WHERE ts >= ? AND ts < ?", (hour_start, hour_end))
         site_rows = DB.execute(
@@ -551,6 +569,10 @@ def run_compaction() -> None:
         DB.execute("DELETE FROM traffic_10s WHERE ts < ?", (cutoff,))
         DB.execute("DELETE FROM site_traffic_10s WHERE ts < ?", (cutoff - 10,))
         DB.commit()
+        try:
+            DB.execute("PRAGMA incremental_vacuum(256)")
+        except Exception:
+            pass
 
 
 def compaction_loop() -> None:
@@ -841,34 +863,6 @@ def record_visit(ev: dict[str, Any]) -> None:
     if not domain:
         return
     merge_session_row(ts, ts, client, mac, domain, dst_ip, 1, src, detail)
-    if src in ("tls", "http"):
-        service = enrich.classify_domain(domain)
-        with STATE_LOCK:
-            if dst_ip:
-                STATE.setdefault("ip_services", {})[dst_ip] = {"service": service, "ts": ts}
-            if client_port and client and dst_ip:
-                key = f"{client}|{client_port}|{dst_ip}|{dst_port}|{proto}"
-                fmap = STATE.setdefault("flow_domains", {})
-                fmap[key] = {"service": service, "ts": ts}
-                if len(fmap) > 8000:
-                    cutoff = ts - 86400
-                    for k in [k for k, v in fmap.items() if int(v.get("ts") or 0) < cutoff]:
-                        fmap.pop(k, None)
-        with DB_LOCK:
-            if dst_ip:
-                DB.execute(
-                    "INSERT INTO ip_services (ip, service, ts) VALUES (?,?,?) "
-                    "ON CONFLICT(ip) DO UPDATE SET service=excluded.service, ts=excluded.ts",
-                    (dst_ip, service, ts),
-                )
-            if client_port and client and dst_ip:
-                key = f"{client}|{client_port}|{dst_ip}|{dst_port}|{proto}"
-                DB.execute(
-                    "INSERT INTO flow_domains (key, service, ts) VALUES (?,?,?) "
-                    "ON CONFLICT(key) DO UPDATE SET service=excluded.service, ts=excluded.ts",
-                    (key, service, ts),
-                )
-            DB.commit()
 
 
 def _insert_reboot_locked(boot_ts: int, detected_ts: int, boot_id: str, uptime: float) -> None:
@@ -980,6 +974,57 @@ def record_syslog(ev: dict[str, Any]) -> None:
     record_system_error(level, source, message, ts)
 
 
+def archive_old_sessions(cutoff_ts: int) -> int:
+    with DB_LOCK:
+        rows = DB.execute(
+            "SELECT * FROM site_sessions WHERE end_ts < ? ORDER BY end_ts ASC", (cutoff_ts,)
+        ).fetchall()
+        if not rows:
+            return 0
+        grouped: dict[tuple[int, str, str], dict[str, Any]] = {}
+        for r in rows:
+            mac = r["mac"] or r["devkey"] or ""
+            service = r["service"] or ""
+            end_ts = int(r["end_ts"] or 0)
+            hour_ts = (end_ts // 3600) * 3600
+            key = (hour_ts, mac, service)
+            g = grouped.get(key)
+            if g is None:
+                g = {"category": r["category"] or "", "sessions": 0, "hits": 0, "domains": {}}
+                grouped[key] = g
+            g["sessions"] += 1
+            g["hits"] += int(r["hits"] or 0)
+            doms = _safe_json(r["domains"], {})
+            if isinstance(doms, dict):
+                for d, n in doms.items():
+                    g["domains"][str(d)] = g["domains"].get(str(d), 0) + int(n or 0)
+        for (hour_ts, mac, service), g in grouped.items():
+            existing = DB.execute(
+                "SELECT sessions, hits, domains FROM site_stats_hourly WHERE hour_ts=? AND mac=? AND service=?",
+                (hour_ts, mac, service),
+            ).fetchone()
+            sessions = int(g["sessions"])
+            hits = int(g["hits"])
+            domains = dict(g["domains"])
+            if existing is not None:
+                sessions += int(existing["sessions"] or 0)
+                hits += int(existing["hits"] or 0)
+                prev_doms = _safe_json(existing["domains"], {})
+                if isinstance(prev_doms, dict):
+                    for d, n in prev_doms.items():
+                        domains[str(d)] = domains.get(str(d), 0) + int(n or 0)
+            domains = _trim_top_domains(domains, 3)
+            DB.execute(
+                "INSERT INTO site_stats_hourly (hour_ts, mac, service, category, sessions, hits, domains) "
+                "VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(hour_ts, mac, service) DO UPDATE SET sessions=excluded.sessions, hits=excluded.hits, domains=excluded.domains",
+                (hour_ts, mac, service, g["category"], sessions, hits, json.dumps(domains, ensure_ascii=False)),
+            )
+        DB.execute("DELETE FROM site_sessions WHERE end_ts < ?", (cutoff_ts,))
+        DB.commit()
+        return len(rows)
+
+
 def presence_loop() -> None:
     last_prune = 0.0
     while not STOP.is_set():
@@ -996,10 +1041,22 @@ def presence_loop() -> None:
                     "ON CONFLICT(minute) DO UPDATE SET count=MAX(count, excluded.count)",
                     (minute, len(macs)),
                 )
-                DB.executemany(
-                    "INSERT OR IGNORE INTO device_online_minute (minute, mac) VALUES (?,?)",
-                    [(minute, m) for m in macs],
-                )
+                for m in macs:
+                    row_r = DB.execute(
+                        "SELECT start_minute, end_minute FROM device_online_ranges WHERE mac=? ORDER BY start_minute DESC LIMIT 1",
+                        (m,),
+                    ).fetchone()
+                    if row_r is not None and minute <= int(row_r["end_minute"]) + 1:
+                        if minute > int(row_r["end_minute"]):
+                            DB.execute(
+                                "UPDATE device_online_ranges SET end_minute=? WHERE mac=? AND start_minute=?",
+                                (minute, m, row_r["start_minute"]),
+                            )
+                    else:
+                        DB.execute(
+                            "INSERT INTO device_online_ranges (mac, start_minute, end_minute) VALUES (?,?,?)",
+                            (m, minute, minute),
+                        )
                 if time.time() - last_prune > 3600:
                     last_prune = time.time()
                     DB.execute("DELETE FROM system_metrics WHERE ts < ?", (now - RAW_RETENTION,))
@@ -1007,14 +1064,14 @@ def presence_loop() -> None:
                     DB.execute("DELETE FROM metrics_hourly WHERE hour_ts < ?", ((now - 30 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM traffic_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM site_traffic_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
-                    DB.execute("DELETE FROM flow_domains WHERE ts < ?", (now - 86400,))
-                    DB.execute("DELETE FROM ip_services WHERE ts < ?", (now - 30 * 86400,))
+                    DB.execute("DELETE FROM site_stats_hourly WHERE hour_ts < ?", ((now - 365 * 86400) // 3600 * 3600,))
                     DB.execute("DELETE FROM router_reboots WHERE boot_ts < ?", (now - 365 * 86400,))
                     DB.execute("DELETE FROM dns_hourly WHERE hour_ts < ?", ((now - 90 * 86400) // 3600 * 3600,))
-                    DB.execute("DELETE FROM site_sessions WHERE end_ts < ?", (now - 90 * 86400,))
+                    DB.execute("DELETE FROM ip_domains WHERE ts < ?", (now - IP_DOMAINS_RETENTION,))
                     DB.execute("DELETE FROM sys_errors WHERE last_ts < ?", (now - 30 * 86400,))
                     DB.execute("DELETE FROM online_minute WHERE minute < ?", ((now - 30 * 86400) // 60,))
-                    DB.execute("DELETE FROM device_online_minute WHERE minute < ?", ((now - 30 * 86400) // 60,))
+                    DB.execute("DELETE FROM device_online_ranges WHERE end_minute < ?", ((now - 30 * 86400) // 60,))
+                    archive_old_sessions(now - SITE_RAW_RETENTION)
                 DB.commit()
         except Exception:
             log("presence_loop error: " + traceback.format_exc().splitlines()[-1])
@@ -2264,12 +2321,18 @@ def dashboard_payload(params: dict[str, list[str]]) -> dict[str, Any]:
         dev_rows = DB.execute("SELECT * FROM devices ORDER BY ip").fetchall()
         window_use_raw = activity_mode == "rolling" and activity_window <= RAW_RETENTION
         window_traffic = traffic_by_mac(activity_start, activity_to, use_raw=window_use_raw)
-        window_online = {
-            r["mac"]: int(r["n"]) for r in DB.execute(
-                "SELECT mac, COUNT(*) AS n FROM device_online_minute WHERE minute * 60 >= ? AND minute * 60 < ? GROUP BY mac",
-                (activity_start, activity_to),
-            )
-        }
+        window_online: dict[str, int] = {}
+        m_lo = (activity_start + 59) // 60
+        m_hi = (activity_to - 1) // 60
+        if m_lo <= m_hi:
+            window_online = {
+                r["mac"]: int(r["n"] or 0) for r in DB.execute(
+                    "SELECT mac, SUM(MIN(end_minute, ?) - MAX(start_minute, ?) + 1) AS n "
+                    "FROM device_online_ranges WHERE end_minute >= ? AND start_minute <= ? "
+                    "GROUP BY mac HAVING n > 0",
+                    (m_hi, m_lo, m_lo, m_hi),
+                )
+            }
         window_visits = {
             r["mac"]: int(r["n"]) for r in DB.execute(
                 "SELECT mac, COUNT(*) AS n FROM site_sessions WHERE end_ts >= ? AND start_ts < ? AND mac IS NOT NULL GROUP BY mac",
@@ -2600,6 +2663,190 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"not found", "text/plain; charset=utf-8")
 
 
+def _schema_needs_v2() -> bool:
+    old_tables = DB.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+        "('device_online_minute','flow_domains','ip_services','visits')"
+    ).fetchall()
+    if old_tables:
+        return True
+    if DB.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_sessions_mac'"
+    ).fetchone():
+        return True
+    targets = (
+        "ip_domains", "traffic_minute", "traffic_10s", "traffic_hourly",
+        "dns_hourly", "site_traffic_10s", "site_traffic_hourly",
+        "device_online_ranges", "site_stats_hourly",
+    )
+    for name in targets:
+        row = DB.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        if not row:
+            return True
+        if "WITHOUT ROWID" not in (row["sql"] or "").upper():
+            return True
+    return False
+
+
+def optimize_schema_v2() -> None:
+    with DB_LOCK:
+        if not _schema_needs_v2():
+            if get_meta("schema_optimization_v2") != "1":
+                set_meta("schema_optimization_v2", "1")
+                DB.commit()
+            return
+        DB.commit()
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup_path = DATA_DIR / f"monitor.db.pre-optimization-{stamp}.bak"
+        bk = sqlite3.connect(backup_path)
+        try:
+            DB.backup(bk)
+        finally:
+            bk.close()
+        log(f"schema v2 backup saved: {backup_path}")
+        try:
+            DB.execute("BEGIN IMMEDIATE")
+            DB.execute("DROP TABLE IF EXISTS flow_domains")
+            DB.execute("DROP TABLE IF EXISTS ip_services")
+            if DB.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='visits'"
+            ).fetchone():
+                if DB.execute("SELECT COUNT(*) FROM visits").fetchone()[0] == 0:
+                    DB.execute("DROP TABLE visits")
+            DB.execute("DELETE FROM sqlite_sequence WHERE name IN ('visits')")
+
+            DB.execute("DROP TABLE IF EXISTS device_online_ranges")
+            DB.execute(
+                "CREATE TABLE device_online_ranges (mac TEXT, start_minute INTEGER, end_minute INTEGER, "
+                "PRIMARY KEY (mac, start_minute)) WITHOUT ROWID"
+            )
+            if DB.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='device_online_minute'"
+            ).fetchone():
+                old_rows = DB.execute(
+                    "SELECT mac, minute FROM device_online_minute ORDER BY mac, minute"
+                ).fetchall()
+                ranges: list[tuple[str, int, int]] = []
+                cur_mac = None
+                cur_start = None
+                cur_end = None
+                for r in old_rows:
+                    mac = str(r["mac"])
+                    minute = int(r["minute"])
+                    if mac != cur_mac or cur_start is None or minute != cur_end + 1:
+                        if cur_mac is not None and cur_start is not None and cur_end is not None:
+                            ranges.append((cur_mac, cur_start, cur_end))
+                        cur_mac = mac
+                        cur_start = minute
+                        cur_end = minute
+                    else:
+                        cur_end = minute
+                if cur_mac is not None and cur_start is not None and cur_end is not None:
+                    ranges.append((cur_mac, cur_start, cur_end))
+                if ranges:
+                    DB.executemany(
+                        "INSERT INTO device_online_ranges (mac, start_minute, end_minute) VALUES (?,?,?)",
+                        ranges,
+                    )
+                DB.execute("DROP TABLE device_online_minute")
+
+            dns_row = DB.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='dns_hourly'"
+            ).fetchone()
+            if dns_row and "WITHOUT ROWID" not in (dns_row["sql"] or "").upper():
+                DB.execute("DROP TABLE IF EXISTS dns_hourly_v2")
+                DB.execute(
+                    "CREATE TABLE dns_hourly_v2 (hour_ts INTEGER, mac TEXT, domain TEXT, "
+                    "count INTEGER DEFAULT 0, PRIMARY KEY (hour_ts, mac, domain)) WITHOUT ROWID"
+                )
+                DB.execute(
+                    "INSERT INTO dns_hourly_v2 (hour_ts, mac, domain, count) "
+                    "SELECT hour_ts, COALESCE(mac, ''), base_domain_of(domain), SUM(count) "
+                    "FROM dns_hourly WHERE domain IS NOT NULL AND domain <> '' "
+                    "GROUP BY hour_ts, COALESCE(mac, ''), base_domain_of(domain)"
+                )
+                DB.execute("DROP TABLE dns_hourly")
+                DB.execute("ALTER TABLE dns_hourly_v2 RENAME TO dns_hourly")
+
+            rebuilds = {
+                "ip_domains": (
+                    "CREATE TABLE ip_domains_v2 (ip TEXT PRIMARY KEY, domain TEXT, ts INTEGER) WITHOUT ROWID",
+                    "ip, domain, ts",
+                ),
+                "traffic_minute": (
+                    "CREATE TABLE traffic_minute_v2 (minute INTEGER, mac TEXT, up INTEGER DEFAULT 0, "
+                    "down INTEGER DEFAULT 0, PRIMARY KEY (minute, mac)) WITHOUT ROWID",
+                    "minute, mac, up, down",
+                ),
+                "traffic_10s": (
+                    "CREATE TABLE traffic_10s_v2 (ts INTEGER, mac TEXT, up INTEGER DEFAULT 0, "
+                    "down INTEGER DEFAULT 0, PRIMARY KEY (ts, mac)) WITHOUT ROWID",
+                    "ts, mac, up, down",
+                ),
+                "traffic_hourly": (
+                    "CREATE TABLE traffic_hourly_v2 (hour_ts INTEGER, mac TEXT, up INTEGER DEFAULT 0, "
+                    "down INTEGER DEFAULT 0, PRIMARY KEY (hour_ts, mac)) WITHOUT ROWID",
+                    "hour_ts, mac, up, down",
+                ),
+                "site_traffic_10s": (
+                    "CREATE TABLE site_traffic_10s_v2 (ts INTEGER, mac TEXT, service TEXT, up INTEGER DEFAULT 0, "
+                    "down INTEGER DEFAULT 0, PRIMARY KEY (ts, mac, service)) WITHOUT ROWID",
+                    "ts, mac, service, up, down",
+                ),
+                "site_traffic_hourly": (
+                    "CREATE TABLE site_traffic_hourly_v2 (hour_ts INTEGER, mac TEXT, service TEXT, up INTEGER DEFAULT 0, "
+                    "down INTEGER DEFAULT 0, PRIMARY KEY (hour_ts, mac, service)) WITHOUT ROWID",
+                    "hour_ts, mac, service, up, down",
+                ),
+            }
+            for name, (create_sql, cols) in rebuilds.items():
+                row = DB.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)
+                ).fetchone()
+                if not row or "WITHOUT ROWID" in (row["sql"] or "").upper():
+                    continue
+                tmp = name + "_v2"
+                DB.execute(f"DROP TABLE IF EXISTS {tmp}")
+                DB.execute(create_sql)
+                DB.execute(f"INSERT INTO {tmp} ({cols}) SELECT {cols} FROM {name}")
+                DB.execute(f"DROP TABLE {name}")
+                DB.execute(f"ALTER TABLE {tmp} RENAME TO {name}")
+
+            DB.execute(
+                "CREATE TABLE IF NOT EXISTS site_stats_hourly (hour_ts INTEGER, mac TEXT, service TEXT, "
+                "category TEXT, sessions INTEGER DEFAULT 0, hits INTEGER DEFAULT 0, domains TEXT DEFAULT '{}', "
+                "PRIMARY KEY (hour_ts, mac, service)) WITHOUT ROWID"
+            )
+            DB.execute("DROP INDEX IF EXISTS idx_sessions_mac")
+
+            updates = []
+            for r in DB.execute("SELECT id, domains FROM site_sessions").fetchall():
+                try:
+                    doms = json.loads(r["domains"] or "{}")
+                except Exception:
+                    doms = {}
+                if not isinstance(doms, dict):
+                    doms = {}
+                trimmed_raw = json.dumps(_trim_top_domains(doms, 3), ensure_ascii=False)
+                if trimmed_raw != (r["domains"] or "{}"):
+                    updates.append((trimmed_raw, r["id"]))
+            if updates:
+                DB.executemany("UPDATE site_sessions SET domains=? WHERE id=?", updates)
+
+            set_meta("schema_optimization_v2", "1")
+            DB.commit()
+        except Exception:
+            DB.rollback()
+            raise
+        DB.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        DB.execute("VACUUM")
+        DB.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        DB.commit()
+        log(f"schema v2 optimized: db={DB_PATH}")
+
+
 def main() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     lock_file = open(DATA_DIR / "collector.lock", "w")
@@ -2618,6 +2865,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, handle_signal)
     log(f"router-monitor starting, db={DB_PATH}, transport={settings.TRANSPORT}")
     try:
+        optimize_schema_v2()
         migrate_visits()
         run_compaction()
     except Exception:
@@ -2628,45 +2876,8 @@ def main() -> None:
         existing_domains = {
             r["ip"]: r["domain"] for r in DB.execute("SELECT ip, domain FROM ip_domains").fetchall()
         }
-        existing_flow_domains = {
-            r["key"]: {"service": r["service"], "ts": int(r["ts"] or 0)}
-            for r in DB.execute("SELECT key, service, ts FROM flow_domains").fetchall()
-        }
-        existing_ip_services = {
-            r["ip"]: {"service": r["service"], "ts": int(r["ts"] or 0)}
-            for r in DB.execute("SELECT ip, service, ts FROM ip_services").fetchall()
-        }
-        seed_rows = DB.execute(
-            "SELECT service, ips, end_ts FROM site_sessions WHERE end_ts >= ? ORDER BY end_ts ASC",
-            (int(time.time()) - 7 * 86400,),
-        ).fetchall()
-        seed_services: dict[str, dict[str, Any]] = {}
-        for r in seed_rows:
-            try:
-                ips_list = json.loads(r["ips"] or "[]")
-            except Exception:
-                ips_list = []
-            if not isinstance(ips_list, list):
-                continue
-            ets = int(r["end_ts"] or 0)
-            for dip in ips_list:
-                if isinstance(dip, str) and dip:
-                    cur = seed_services.get(dip)
-                    if cur is None or ets >= cur["ts"]:
-                        seed_services[dip] = {"service": r["service"], "ts": ets}
-        for dip, val in seed_services.items():
-            if dip not in existing_ip_services or int(existing_ip_services[dip]["ts"]) < val["ts"]:
-                existing_ip_services[dip] = val
-                DB.execute(
-                    "INSERT INTO ip_services (ip, service, ts) VALUES (?,?,?) "
-                    "ON CONFLICT(ip) DO UPDATE SET service=excluded.service, ts=excluded.ts",
-                    (dip, val["service"], val["ts"]),
-                )
-        DB.commit()
     with STATE_LOCK:
         STATE.setdefault("ip_domains", {}).update(existing_domains)
-        STATE.setdefault("flow_domains", {}).update(existing_flow_domains)
-        STATE.setdefault("ip_services", {}).update(existing_ip_services)
     if settings.TRANSPORT == "ssh":
         threads = [
             threading.Thread(target=agent_stream_loop, name="agent", daemon=True),

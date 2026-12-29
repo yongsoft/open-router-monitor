@@ -297,15 +297,16 @@ Database path: `data/monitor.db` (WAL mode, `synchronous=NORMAL`).
 | --- | --- | --- |
 | `devices` | Device inventory & totals | `mac` PK, `ip`, `hostname`, `iface`, `link`, `arp`, `first_seen`, `last_seen`, `last_lease`, `up_total`, `down_total`, `model`, `notes`, `type_override` |
 | `device_aliases` | User aliases | `mac` PK, `alias`, `updated_at` |
-| `site_sessions` | Durable per-device site sessions | `id` PK, `devkey`, `mac`, `client_ip`, `service`, `category`, `start_ts`, `end_ts`, `hits`, `domains` JSON map, `ips` JSON list, `sources` JSON list, `detail` |
-| `ip_domains` | Latest IP → domain mapping from DNS replies | `ip` PK, `domain`, `ts` |
-| `traffic_hourly` | Hourly per-device traffic | `(hour_ts, mac)` PK, `up`, `down` |
-| `dns_hourly` | Hourly DNS counts | `(hour_ts, mac, domain)` PK, `count` |
+| `site_sessions` | Durable per-device site sessions (raw, 7 days) | `id` PK, `devkey`, `mac`, `client_ip`, `service`, `category`, `start_ts`, `end_ts`, `hits`, `domains` JSON map (top 3), `ips` JSON list, `sources` JSON list, `detail` |
+| `site_stats_hourly` | Archived hourly site stats from raw sessions older than 7 days (`WITHOUT ROWID`) | `(hour_ts, mac, service)` PK, `category`, `sessions`, `hits`, `domains` JSON map (top 3) |
+| `ip_domains` | Latest IP → domain mapping from DNS replies (`WITHOUT ROWID`, 30-day prune) | `ip` PK, `domain`, `ts` |
+| `traffic_hourly` | Hourly per-device traffic (`WITHOUT ROWID`) | `(hour_ts, mac)` PK, `up`, `down` |
+| `dns_hourly` | Hourly DNS counts by base domain (`WITHOUT ROWID`) | `(hour_ts, mac, domain)` PK, `count` |
 | `metrics_hourly` | Hourly router health | `hour_ts` PK, `cpu_avg`, `cpu_max`, `mem_avg`, `mem_max`, `load1_avg`, `samples` |
 | `sys_errors` | Deduplicated router/monitor errors (retained for diagnostics, not shown in UI) | `id` PK, `ts`, `last_ts`, `hits`, `level`, `source`, `message` |
 | `router_reboots` | Detected router boot/restart history | `boot_ts` PK, `detected_ts`, `boot_id`, `uptime` |
 | `online_minute` | Online device count per minute | `minute` PK, `count` |
-| `device_online_minute` | Per-device online presence per minute | `(minute, mac)` PK |
+| `device_online_ranges` | Contiguous per-device online intervals (`WITHOUT ROWID`) | `(mac, start_minute)` PK, `end_minute` |
 | `meta` | Compaction/migration state | `key` PK, `value` (e.g. `last_compacted_hour`, `visits_migrated`) |
 
 ### 5.2 Site session semantics
@@ -329,10 +330,11 @@ Raw high-frequency tables:
 | --- | --- | --- |
 | `system_metrics` | ~2 s from `sys` events | 2 hours |
 | `traffic_10s` | 10 s buckets derived from `traffic` deltas | 2 hours |
-| `site_traffic_10s` | 10 s attributed site/device byte buckets from `flow` events | 2 hours |
-| `traffic_minute` | 1 min buckets (current hour) | deleted after hourly compaction |
+| `site_traffic_10s` | 10 s attributed site/device byte buckets from optional `flow` events (`WITHOUT ROWID`) | 2 hours |
+| `traffic_minute` | 1 min buckets (current hour, `WITHOUT ROWID`) | deleted after hourly compaction |
+| `traffic_10s` | 10 s traffic buckets (`WITHOUT ROWID`) | 2 hours |
 | `dns_queries` | one row per DNS query (current hour) | deleted after hourly compaction |
-| `visits` | legacy raw visit table | migrated once into `site_sessions`, then emptied |
+| `site_stats_hourly` | archived raw site sessions (hour/device/service, `WITHOUT ROWID`) | 365 days |
 
 `run_compaction()` runs at startup and every 30 seconds:
 
@@ -340,10 +342,12 @@ Raw high-frequency tables:
    - `system_metrics` → `metrics_hourly` (avg + max CPU/mem, avg load, sample count)
    - `traffic_minute` → `traffic_hourly`, then delete that hour's minute rows
    - `site_traffic_10s` → `site_traffic_hourly` (grouped by device and service; raw 10 s rows are kept for 2 hours for rolling windows)
-   - `dns_queries` → `dns_hourly` (grouped by device and domain), then delete that hour's raw rows
+   - `dns_queries` → `dns_hourly` (grouped by device and base domain), then delete that hour's raw rows
 2. Delete raw `system_metrics`, `traffic_10s`, and `site_traffic_10s` older than 2 hours.
 3. Update `meta.last_compacted_hour`.
-4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` and `site_sessions` 90 days, `sys_errors` and online minute tables 30 days, `router_reboots` 365 days.
+4. Hourly `presence_loop` pruning: `metrics_hourly` 30 days, `traffic_hourly` 365 days, `dns_hourly` 90 days, raw `site_sessions` 7 days (older rows archived into `site_stats_hourly`, 365 days), `sys_errors` 30 days, `online_minute`/`device_online_ranges` 30 days, `ip_domains` 30 days, `router_reboots` 365 days.
+
+Schema v2 notes: composite-key tables (`dns_hourly`, `device_online_ranges`, `traffic_10s`, `traffic_minute`, `traffic_hourly`, `site_traffic_10s`, `site_traffic_hourly`, `ip_domains`, `site_stats_hourly`) use `WITHOUT ROWID`; `idx_sessions_mac` was removed; `device_online_minute`, `flow_domains`, `ip_services`, and `visits` tables are removed. On opening an old DB the collector saves a `monitor.db.pre-optimization-*.bak` backup, migrates in a transaction (online-minute rows → ranges, DNS full domains → base domains, site session domains → top 3, table rebuilds), then runs `VACUUM`, enables `auto_vacuum=INCREMENTAL`, and truncates the WAL. Restore with `scripts/db_restore.py <backup>` while the collector is stopped.
 
 `traffic_day_payload`, `traffic_series_payload`, and `downsample_metrics` transparently combine hourly aggregates with the still-raw current hour (and raw 10s/2s data for windows ≤ 2 hours).
 
