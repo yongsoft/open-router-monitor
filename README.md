@@ -2,7 +2,7 @@
 
 A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The router only collects and forwards data; all classification, attribution, aggregation, compaction, and UI logic runs on the Mac. The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
 
-**Version 1.0** · December 2026
+**Version 1.2** · December 2026
 
 No cloud services. No account required. Everything stays on your LAN and your computer.
 
@@ -22,6 +22,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Game recognition** — mainstream Chinese game domains and game-specific CDNs are mapped directly to game names (Honor of Kings, Peacekeeper Elite, League of Legends, Genshin Impact, Identity V, Naraka: Bladepoint, etc.) and tagged Gaming.
 - **Device enrichment** — MAC OUI vendor lookup, device-type inference, editable alias, model, type, and notes from a device detail dialog.
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
+- **Compact storage (schema v2)** — `WITHOUT ROWID` tables, online-presence ranges, base-domain DNS aggregation, 7-day raw site sessions with hourly archive, automatic pre-migration backups, and `scripts/db_restore.py` for safe restore.
 - **Local reports** — `report.py` prints a daily per-device behavior report using the compacted data.
 - **Chinese and English UI** — built-in language toggle with Chinese as the default; preference is persisted in browser storage.
 - **Dark and light themes** — responsive UI with smooth charts and a device detail dialog.
