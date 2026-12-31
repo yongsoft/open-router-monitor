@@ -373,9 +373,11 @@ struct RouterMonitorWidget: Widget {
     }
 }
 
+#if !SNAPSHOT
 @main
 struct RouterMonitorWidgetBundle: WidgetBundle {
     var body: some Widget {
         RouterMonitorWidget()
     }
 }
+#endif

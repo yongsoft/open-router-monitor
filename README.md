@@ -34,6 +34,8 @@ No cloud services. No account required. Everything stays on your LAN and your co
 
 ![Site detail dialog](docs/screenshots/site-details.png)
 
+![RouterMonitor native desktop widget](docs/screenshots/widget.png)
+
 ## Supported routers
 
 | Model | Hardware ID | Status | Tested firmware |
@@ -161,6 +163,8 @@ Without the macOS service, run the collector directly:
 Open [http://127.0.0.1:8200](http://127.0.0.1:8200).
 
 ### 5. Optional: native macOS desktop widget
+
+![RouterMonitor native desktop widget](docs/screenshots/widget.png)
 
 The widget is a real WidgetKit extension, so it snaps to the desktop widget grid, reorders with other widgets, and never overlaps them. It reads the collector API at `http://127.0.0.1:8200` and refreshes on the system schedule (~60 s). Build and install with the Command Line Tools only:
 
