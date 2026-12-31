@@ -4,7 +4,7 @@ Version: **1.2** (2026-12)
 
 RouterMonitor separates the problem into two parts:
 
-1. **Router agent → Mac collector** streams: UDP-pushed NDJSON telemetry (port 8789), UDP-pushed libpcap packet datagrams (port 8790), and optional conntrack flow deltas; SSH is only used for one-time setup (legacy SSH stream mode is also supported).
+1. **Router agent → Mac collector** streams: UDP-pushed NDJSON telemetry (port 8201), UDP-pushed libpcap packet datagrams (port 8202), and optional conntrack flow deltas; SSH is only used for one-time setup (legacy SSH stream mode is also supported).
 2. **Mac collector → dashboard** local JSON HTTP API, backed by SQLite.
 
 This document defines those interfaces so other router agents or alternate collectors can interoperate with RouterMonitor.
@@ -17,9 +17,9 @@ RouterMonitor v1.2 uses a **router-pushed UDP protocol** as the primary transpor
 
 | Stream | Router process | UDP target | Content |
 | --- | --- | --- | --- |
-| Telemetry | `lua /data/router-monitor/agent.lua <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | One UTF-8 JSON object per UDP datagram (terminated with `\n`) |
-| Flow deltas (optional) | `/data/router-monitor/flow_agent_armv7 <mac-ip> <telemetry-port>` | Mac LAN IP, default `8789` | JSON `flow` event datagrams containing per-connection byte deltas (batched, ≤60 flows per datagram); disabled unless `/data/router-monitor/enable_flow_agent` exists |
-| Capture | `lua /data/router-monitor/capture_udp.lua <mac-ip> <capture-port>` | Mac LAN IP, default `8790` | One pcap datagram per packet: 24-byte pcap global header + 16-byte record header + packet bytes |
+| Telemetry | `lua /data/router-monitor/agent.lua <mac-ip> <telemetry-port>` | Mac LAN IP, default `8201` | One UTF-8 JSON object per UDP datagram (terminated with `\n`) |
+| Flow deltas (optional) | `/data/router-monitor/flow_agent_armv7 <mac-ip> <telemetry-port>` | Mac LAN IP, default `8201` | JSON `flow` event datagrams containing per-connection byte deltas (batched, ≤60 flows per datagram); disabled unless `/data/router-monitor/enable_flow_agent` exists |
+| Capture | `lua /data/router-monitor/capture_udp.lua <mac-ip> <capture-port>` | Mac LAN IP, default `8202` | One pcap datagram per packet: 24-byte pcap global header + 16-byte record header + packet bytes |
 
 Router-side daemons:
 
@@ -357,7 +357,7 @@ Router reboot detection: on startup the collector backfills `router_reboots` fro
 
 ## 6. HTTP API
 
-The collector serves a local HTTP server (default `127.0.0.1:8788`) and dashboard.
+The collector serves a local HTTP server (default `127.0.0.1:8200`) and dashboard.
 
 ### `GET /api/dashboard`
 

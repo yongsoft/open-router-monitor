@@ -1,0 +1,69 @@
+name: RouterMonitorWidget
+
+options:
+  bundleIdPrefix: com.routermonitor
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+
+schemes:
+  RouterMonitorWidgetApp:
+    build:
+      targets:
+        RouterMonitorWidgetApp: all
+        RouterMonitorWidgetExtension: all
+    run:
+      config: Release
+
+targets:
+  RouterMonitorWidgetApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: RouterMonitorWidgetApp
+    entitlements:
+      path: RouterMonitorWidgetApp/RouterMonitorWidgetApp.entitlements
+    info:
+      path: RouterMonitorWidgetApp/Info.plist
+      properties:
+        CFBundleDisplayName: RouterMonitor
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "14.0"
+        NSPrincipalClass: NSApplication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.routermonitor.widgetapp
+    dependencies:
+      - target: RouterMonitorWidgetExtension
+        embed: true
+
+  RouterMonitorWidgetExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: RouterMonitorWidgetExtension
+    entitlements:
+      path: RouterMonitorWidgetExtension/RouterMonitorWidgetExtension.entitlements
+    info:
+      path: RouterMonitorWidgetExtension/Info.plist
+      properties:
+        CFBundleDisplayName: RouterMonitor
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.routermonitor.widgetapp.widget
+        SKIP_INSTALL: "YES"

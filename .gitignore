@@ -9,3 +9,7 @@ data/
 *.db
 *.db-*
 *.bak
+native/build/
+native/.overlay/
+native/RouterMonitorWidget.xcodeproj/
+native/*/Info.plist

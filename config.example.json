@@ -4,10 +4,10 @@
   "ssh_user": "root",
   "ssh_key": "secrets/router_monitor_rsa",
   "http_host": "127.0.0.1",
-  "http_port": 8788,
+  "http_port": 8200,
   "data_dir": "data",
   "transport": "udp",
   "udp_bind_host": "0.0.0.0",
-  "udp_telemetry_port": 8789,
-  "udp_capture_port": 8790
+  "udp_telemetry_port": 8201,
+  "udp_capture_port": 8202
 }

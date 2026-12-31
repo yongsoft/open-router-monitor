@@ -13,12 +13,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ssh_user": "root",
     "ssh_key": "secrets/router_monitor_rsa",
     "http_host": "127.0.0.1",
-    "http_port": 8788,
+    "http_port": 8200,
     "data_dir": "data",
     "transport": "udp",
     "udp_bind_host": "0.0.0.0",
-    "udp_telemetry_port": 8789,
-    "udp_capture_port": 8790,
+    "udp_telemetry_port": 8201,
+    "udp_capture_port": 8202,
 }
 
 
@@ -77,5 +77,5 @@ HTTP_HOST = str(CONFIG["http_host"])
 HTTP_PORT = int(CONFIG["http_port"])
 TRANSPORT = str(CONFIG.get("transport") or "udp").lower()
 UDP_BIND_HOST = str(CONFIG.get("udp_bind_host") or "0.0.0.0")
-UDP_TELEMETRY_PORT = int(CONFIG.get("udp_telemetry_port") or 8789)
-UDP_CAPTURE_PORT = int(CONFIG.get("udp_capture_port") or 8790)
+UDP_TELEMETRY_PORT = int(CONFIG.get("udp_telemetry_port") or 8201)
+UDP_CAPTURE_PORT = int(CONFIG.get("udp_capture_port") or 8202)

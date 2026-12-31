@@ -2,7 +2,7 @@
 
 A local-first household network monitor for rooted Xiaomi routers. RouterMonitor runs lightweight daemons on the router that push device presence, traffic volume, DNS queries, site visits, system health, and router errors as UDP datagrams to your Mac (no long-lived SSH connection). The router only collects and forwards data; all classification, attribution, aggregation, compaction, and UI logic runs on the Mac. The Mac collector stores and enriches the data and turns it into a clean, behavior timeline in a local web dashboard.
 
-**Version 1.2** · December 2026
+**Version 1.5** · December 2026
 
 No cloud services. No account required. Everything stays on your LAN and your computer.
 
@@ -10,7 +10,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 
 ## Features
 
-- **UDP push transport** — the router actively sends telemetry to `Mac-IP:8789` and filtered packet metadata to `Mac-IP:8790`. SSH is only needed once for setup; after that the router daemons keep running and push independently.
+- **UDP push transport** — the router actively sends telemetry to `Mac-IP:8201` and filtered packet metadata to `Mac-IP:8202`. SSH is only needed once for setup; after that the router daemons keep running and push independently.
 - **Unified sliding time window** — one global control (presets + slider + calendar day mode) drives every panel: router CPU/memory, online devices, traffic charts, site sessions, and device rankings.
 - **Router health & reboots** — CPU/memory curves, load average, uptime, and router reboot history recorded from the kernel boot ID (with uptime-drop fallback and historical backfill).
 - **Online devices** — presence history and device ranking by traffic in the selected window.
@@ -24,6 +24,7 @@ No cloud services. No account required. Everything stays on your LAN and your co
 - **Hourly compaction** — raw high-frequency samples are aggregated into hourly tables automatically and pruned, so long-running use does not create unbounded raw data.
 - **Compact storage (schema v2)** — `WITHOUT ROWID` tables, online-presence ranges, base-domain DNS aggregation, 7-day raw site sessions with hourly archive, automatic pre-migration backups, and `scripts/db_restore.py` for safe restore.
 - **Local reports** — `report.py` prints a daily per-device behavior report using the compacted data.
+- **Native macOS desktop widget** — an optional WidgetKit medium widget shows online device count/peak, live throughput, today's traffic, the top site, and error count. It participates in the system widget grid, drag order, and avoids overlap with other native widgets. It builds with the Command Line Tools only (no full Xcode required) and refreshes on the system widget schedule (about once a minute).
 - **Chinese and English UI** — built-in language toggle with Chinese as the default; preference is persisted in browser storage.
 - **Dark and light themes** — responsive UI with smooth charts and a device detail dialog.
 
@@ -54,10 +55,10 @@ Other devices can be added by implementing the same wire protocol — see [docs/
 ```text
 ┌──────────────────────────── Xiaomi router (daemons, root) ────────────────────────┐
 │                                                                                    │
-│  agent.lua  ── UDP / 8789 ──┐  devices, traffic counters, DNS queries,             │
+│  agent.lua  ── UDP / 8201 ──┐  devices, traffic counters, DNS queries,             │
 │  flow_agent_armv7 ──────────┤  per-connection byte deltas (conntrack accounting),  │
 │                             │  CPU/memory, syslog, capture heartbeat               │
-│  capture_udp.lua / tcpdump ─┴─ UDP / 8790 ── filtered pcap datagrams (SNI/HTTP/SYN)│
+│  capture_udp.lua / tcpdump ─┴─ UDP / 8202 ── filtered pcap datagrams (SNI/HTTP/SYN)│
 │                                                                                    │
 │  /data/router-monitor/init.sh ── persistent boot setup + cron watchdog:            │
 │                                   SSH key, DNS logging, NSS offload off,            │
@@ -67,11 +68,11 @@ Other devices can be added by implementing the same wire protocol — see [docs/
                                           ▼
 ┌──────────────────────────── Mac (RouterMonitor) ───────────────────────────────────┐
 │  collector.py                                                                      │
-│   ├─ UDP :8789 telemetry → normalize → SQLite (data/monitor.db)                    │
-│   ├─ UDP :8790 pcap datagrams → parse SNI/HTTP/TCP → site_sessions                 │
+│   ├─ UDP :8201 telemetry → normalize → SQLite (data/monitor.db)                    │
+│   ├─ UDP :8202 pcap datagrams → parse SNI/HTTP/TCP → site_sessions                 │
 │   ├─ device enrichment (OUI vendor + type inference + aliases)                     │
 │   ├─ hourly compaction + retention pruning                                         │
-│   └─ local HTTP server + JSON API → http://127.0.0.1:8788                          │
+│   └─ local HTTP server + JSON API → http://127.0.0.1:8200                          │
 │                                                                                    │
 │  web/index.html  — dashboard (dark/light, slider window, charts, sessions, dialog)  │
 │  report.py       — daily behavior report from SQLite                               │
@@ -125,9 +126,9 @@ The script asks for your Xiaomi router admin account and password (default usern
 3. Connects to the router over SSH (generating `secrets/router_monitor_rsa` if needed).
 4. Uploads `router/agent.lua`, `router/capture_udp.lua`, `router/capture.sh`, and `router/init.sh` to `/data/router-monitor/`. The heavier optional `flow_agent_armv7` is not deployed by default; the router only performs lightweight collection and forwarding.
 5. Writes `/data/router-monitor/udp_target` with this computer's LAN IP and UDP ports, runs the persistent router setup (SSH key login, DNS query logging, NSS offload disabled, cron/firewall boot hooks), and starts the UDP telemetry/capture daemons.
-6. Writes `config.json` (UDP listener on your LAN IP, ports 8789/8790) and downloads the MAC OUI database into `data/oui.txt` (optional).
+6. Writes `config.json` (UDP listener on your LAN IP, ports 8201/8202) and downloads the MAC OUI database into `data/oui.txt` (optional).
 7. On macOS, installs and starts a launchd service `com.routermonitor`.
-8. Opens the dashboard at **http://127.0.0.1:8788**.
+8. Opens the dashboard at **http://127.0.0.1:8200**.
 
 Useful options:
 
@@ -136,11 +137,11 @@ Useful options:
 --username admin            Router web username
 --password ...              Router web admin password (otherwise prompted)
 --root-password ...         Router root SSH password if key auth is not yet installed
---http-port 8788            Local dashboard port
+--http-port 8200            Local dashboard port
 --transport udp|ssh         Router-to-Mac transport, default udp
 --udp-host 10.1.1.7         This computer's LAN IP (auto-detected)
---udp-telemetry-port 8789   UDP port for NDJSON telemetry
---udp-capture-port 8790     UDP port for pcap datagrams
+--udp-telemetry-port 8201   UDP port for NDJSON telemetry
+--udp-capture-port 8202     UDP port for pcap datagrams
 --xmir-patcher PATH         Run xmir-patcher to enable SSH when port 22 is closed
 --check-only                Only log in, detect model/firmware, print support status
 --skip-router-deploy        Configure local side only
@@ -157,7 +158,22 @@ Without the macOS service, run the collector directly:
 
 ### 4. Open the dashboard
 
-Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
+Open [http://127.0.0.1:8200](http://127.0.0.1:8200).
+
+### 5. Optional: native macOS desktop widget
+
+The widget is a real WidgetKit extension, so it snaps to the desktop widget grid, reorders with other widgets, and never overlaps them. It reads the collector API at `http://127.0.0.1:8200` and refreshes on the system schedule (~60 s). Build and install with the Command Line Tools only:
+
+```bash
+cd native
+./build_clt.sh
+cp -R build/RouterMonitor.app /Applications/
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/RouterMonitor.app
+pluginkit -a /Applications/RouterMonitor.app/Contents/PlugIns/RouterMonitorWidgetExtension.appex
+open -a /Applications/RouterMonitor.app
+```
+
+Then right-click the desktop, choose **Edit Widgets**, search for **RouterMonitor**, and add the medium widget. The collector must be running on port 8200. (If full Xcode is installed, `native/build.sh` can build the same project via xcodegen/xcodebuild.)
 
 ## Using the dashboard
 
@@ -191,14 +207,14 @@ Open [http://127.0.0.1:8788](http://127.0.0.1:8788).
 | `ssh_user` | `root` | `ROUTERMONITOR_SSH_USER` |
 | `ssh_key` | `secrets/router_monitor_rsa` | `ROUTERMONITOR_SSH_KEY` |
 | `http_host` | `127.0.0.1` | `ROUTERMONITOR_HTTP_HOST` |
-| `http_port` | `8788` | `ROUTERMONITOR_HTTP_PORT` |
+| `http_port` | `8200` | `ROUTERMONITOR_HTTP_PORT` |
 | `data_dir` | `data` | `ROUTERMONITOR_DATA_DIR` |
 | `transport` | `udp` | `ROUTERMONITOR_TRANSPORT` |
 | `udp_bind_host` | `0.0.0.0` (init sets LAN IP) | `ROUTERMONITOR_UDP_BIND_HOST` |
-| `udp_telemetry_port` | `8789` | `ROUTERMONITOR_UDP_TELEMETRY_PORT` |
-| `udp_capture_port` | `8790` | `ROUTERMONITOR_UDP_CAPTURE_PORT` |
+| `udp_telemetry_port` | `8201` | `ROUTERMONITOR_UDP_TELEMETRY_PORT` |
+| `udp_capture_port` | `8202` | `ROUTERMONITOR_UDP_CAPTURE_PORT` |
 
-The router pushes UDP packets to your Mac's LAN IP. If your Mac's IP changes, re-run `scripts/xiaomi_init.py` (or update `/data/router-monitor/udp_target` on the router). On macOS, allow incoming UDP for Python on ports 8789/8790 if the firewall prompts; the initializer binds the collector to your detected LAN IP. UDP is best-effort: occasional metadata loss is possible, though loss on a normal LAN is negligible. The legacy SSH stream transport remains available by setting `"transport": "ssh"`.
+The router pushes UDP packets to your Mac's LAN IP. If your Mac's IP changes, re-run `scripts/xiaomi_init.py` (or update `/data/router-monitor/udp_target` on the router). On macOS, allow incoming UDP for Python on ports 8201/8202 if the firewall prompts; the initializer binds the collector to your detected LAN IP. UDP is best-effort: occasional metadata loss is possible, though loss on a normal LAN is negligible. The legacy SSH stream transport remains available by setting `"transport": "ssh"`.
 
 Secrets, data, logs and the local virtualenv are ignored by git.
 
@@ -263,6 +279,13 @@ RouterMonitor observes network metadata for devices on your LAN. Use it only on 
 ├── scripts/
 │   ├── xiaomi_init.py        # Xiaomi router check + deploy + local service setup
 │   └── update_oui.py         # Download/update MAC OUI vendor database
+├── native/
+│   ├── RouterMonitorWidgetApp/       # Host app (opens dashboard, hosts the extension)
+│   ├── RouterMonitorWidgetExtension/ # WidgetKit medium widget (SwiftUI)
+│   ├── build_clt.sh                  # Build/install with Command Line Tools only
+│   ├── prepare_overlay.py            # CLT Swift SDK overlay helper
+│   ├── build.sh                      # Alternative build via xcodegen/xcodebuild
+│   └── project.yml                   # XcodeGen project definition
 ├── docs/
 │   ├── protocol.md           # Open wire protocol and data model
 │   └── screenshots/

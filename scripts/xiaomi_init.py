@@ -328,8 +328,8 @@ def write_config(
     http_port: int,
     transport: str = "udp",
     udp_bind_host: str = "0.0.0.0",
-    udp_telemetry_port: int = 8789,
-    udp_capture_port: int = 8790,
+    udp_telemetry_port: int = 8201,
+    udp_capture_port: int = 8202,
 ) -> Path:
     config_path = ROOT / "config.json"
     config = {
@@ -409,11 +409,11 @@ def main() -> None:
     parser.add_argument("--username", default="admin", help="Xiaomi router web username (default: admin)")
     parser.add_argument("--password", default=None, help="Xiaomi router web admin password")
     parser.add_argument("--root-password", default=None, help="SSH password for router root user (default: prompt, fallback 'root')")
-    parser.add_argument("--http-port", type=int, default=8788)
+    parser.add_argument("--http-port", type=int, default=8200)
     parser.add_argument("--transport", choices=["udp", "ssh"], default="udp", help="Router-to-Mac transport (default: udp)")
     parser.add_argument("--udp-host", default=None, help="This computer's LAN IP that the router sends UDP to (auto-detected)")
-    parser.add_argument("--udp-telemetry-port", type=int, default=8789)
-    parser.add_argument("--udp-capture-port", type=int, default=8790)
+    parser.add_argument("--udp-telemetry-port", type=int, default=8201)
+    parser.add_argument("--udp-capture-port", type=int, default=8202)
     parser.add_argument("--xmir-patcher", default=None, help="Optional path to xmir-patcher for enabling SSH")
     parser.add_argument("--check-only", action="store_true", help="Only verify login and device support")
     parser.add_argument("--force", action="store_true", help="Continue even if the model is not in the supported list")
